@@ -31,7 +31,7 @@ jobs:
           text = manifest.read_text()
           permission = '<uses-permission android:name="android.permission.INTERNET"/>'
           if permission not in text:
-              text = text.replace('<application', f'    {permission}\\n    <application', 1)
+              text = text.replace('<application', f'    {permission}\n    <application', 1)
           manifest.write_text(text)
           PY
 
