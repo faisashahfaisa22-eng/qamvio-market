@@ -84,62 +84,81 @@ class AuthGate extends StatelessWidget {
   Widget build(BuildContext context) => StreamBuilder<AuthState>(
     stream: supabase.auth.onAuthStateChange,
     builder: (context, snapshot) => supabase.auth.currentSession == null
-        ? const PhoneLoginScreen()
+        ? const EmailAuthScreen()
         : const MarketShell(),
   );
 }
 
-class PhoneLoginScreen extends StatefulWidget {
-  const PhoneLoginScreen({super.key});
+class EmailAuthScreen extends StatefulWidget {
+  const EmailAuthScreen({super.key});
 
   @override
-  State<PhoneLoginScreen> createState() => _PhoneLoginScreenState();
+  State<EmailAuthScreen> createState() => _EmailAuthScreenState();
 }
 
-class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
-  final phone = TextEditingController();
-  final otp = TextEditingController();
-  String? sentPhone;
-  String? error;
+class _EmailAuthScreenState extends State<EmailAuthScreen> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  bool isRegister = false;
   bool busy = false;
+  bool waitingForVerification = false;
+  String? message;
+  String? error;
 
-  String normalize(String raw) {
-    final value = raw.trim().replaceAll(RegExp(r'[\\s()-]'), '');
-    if (value.startsWith('+')) return value;
-    if (value.startsWith('00')) return '+${value.substring(2)}';
-    if (value.startsWith('0')) return '${AppConfig.defaultCountryCode}${value.substring(1)}';
-    if (value.startsWith('93')) return '+$value';
-    return '${AppConfig.defaultCountryCode}$value';
-  }
+  Future<void> submit() async {
+    FocusScope.of(context).unfocus();
+    final address = email.text.trim().toLowerCase();
+    final secret = password.text;
+    if (address.isEmpty || !address.contains('@')) {
+      setState(() => error = 'مهرباني وکړئ صحیح ایمیل ولیکئ.');
+      return;
+    }
+    if (secret.length < 6) {
+      setState(() => error = 'پاسورډ باید لږ تر لږه ۶ توري ولري.');
+      return;
+    }
 
-  Future<void> sendCode() async {
-    setState(() { busy = true; error = null; });
+    setState(() { busy = true; error = null; message = null; });
     try {
-      final number = normalize(phone.text);
-      await supabase.auth.signInWithOtp(phone: number);
-      setState(() => sentPhone = number);
+      if (isRegister) {
+        final response = await supabase.auth.signUp(
+          email: address,
+          password: secret,
+        );
+        if (response.session == null) {
+          setState(() {
+            waitingForVerification = true;
+            message = 'د تایید لینک ستا ایمیل ته ولېږل شو. خپل Inbox یا Spam وګوره، لینک خلاص کړه، بیا Login وکړه.';
+          });
+        } else {
+          setState(() => message = 'حساب جوړ شو.');
+        }
+      } else {
+        await supabase.auth.signInWithPassword(
+          email: address,
+          password: secret,
+        );
+      }
     } on AuthException catch (e) {
       setState(() => error = e.message);
     } catch (_) {
-      setState(() => error = 'د تایید کوډ لېږل ناکام شول.');
+      setState(() => error = 'اوس مهال غوښتنه بشپړه نه شوه. بیا هڅه وکړه.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  Future<void> verifyCode() async {
-    if (sentPhone == null) return;
-    setState(() { busy = true; error = null; });
+  Future<void> resendVerification() async {
+    final address = email.text.trim().toLowerCase();
+    if (address.isEmpty) return;
+    setState(() { busy = true; error = null; message = null; });
     try {
-      await supabase.auth.verifyOTP(
-        type: OtpType.sms,
-        phone: sentPhone!,
-        token: otp.text.trim(),
-      );
+      await supabase.auth.resend(type: OtpType.signup, email: address);
+      setState(() => message = 'د تایید لینک بیا ولېږل شو. خپل ایمیل وګوره.');
     } on AuthException catch (e) {
       setState(() => error = e.message);
     } catch (_) {
-      setState(() => error = 'کوډ ناسم دی یا تایید نه شو.');
+      setState(() => error = 'د تایید لینک بیا لېږل ناکام شول.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -147,8 +166,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
 
   @override
   void dispose() {
-    phone.dispose();
-    otp.dispose();
+    email.dispose();
+    password.dispose();
     super.dispose();
   }
 
@@ -168,31 +187,79 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
               const SizedBox(height: 28),
-              Text(sentPhone == null ? 'خپل موبایل نمبر ولیکئ' : 'د SMS کوډ ولیکئ'),
-              const SizedBox(height: 12),
-              if (sentPhone == null)
-                TextField(controller: phone, keyboardType: TextInputType.phone,
+              Text(
+                waitingForVerification
+                    ? 'ایمیل تایید کړه'
+                    : (isRegister ? 'نوی حساب جوړ کړه' : 'خپل حساب ته داخل شه'),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: email,
+                keyboardType: TextInputType.emailAddress,
+                textDirection: TextDirection.ltr,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Email address',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
+              ),
+              if (!waitingForVerification) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: password,
+                  obscureText: true,
                   textDirection: TextDirection.ltr,
-                  decoration: const InputDecoration(labelText: 'موبایل شمېره')),
-              if (sentPhone != null) ...[
-                Text('کوډ دې شمېرې ته ولېږل شو: $sentPhone'),
-                TextField(controller: otp, keyboardType: TextInputType.number,
-                  textDirection: TextDirection.ltr,
-                  decoration: const InputDecoration(labelText: 'SMS کوډ')),
+                  decoration: const InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: Icon(Icons.lock_outline),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  onPressed: busy ? null : submit,
+                  child: Text(busy ? 'لږ صبر وکړئ...' : (isRegister ? 'حساب جوړ کړه' : 'Login')),
+                ),
+                TextButton(
+                  onPressed: busy ? null : () => setState(() {
+                    isRegister = !isRegister;
+                    error = null;
+                    message = null;
+                  }),
+                  child: Text(isRegister
+                      ? 'حساب لرې؟ Login وکړه'
+                      : 'نوی کارن یې؟ حساب جوړ کړه'),
+                ),
+              ] else ...[
+                const SizedBox(height: 14),
+                FilledButton.tonal(
+                  onPressed: busy ? null : resendVerification,
+                  child: Text(busy ? 'لږ صبر وکړئ...' : 'د تایید لینک بیا ولېږه'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    waitingForVerification = false;
+                    isRegister = false;
+                    message = null;
+                    error = null;
+                  }),
+                  child: const Text('بېرته Login ته لاړ شه'),
+                ),
               ],
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: busy ? null : (sentPhone == null ? sendCode : verifyCode),
-                child: Text(busy ? 'لږ صبر وکړئ...' :
-                  (sentPhone == null ? 'کوډ راولېږه' : 'تایید او داخل شه')),
+              if (message != null) Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(message!, style: const TextStyle(color: Color(0xFF176B52))),
               ),
               if (error != null) Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(error!, style: const TextStyle(color: Colors.red)),
               ),
               const SizedBox(height: 12),
-              const Text('SMS ننوتلو لپاره باید Supabase Phone Auth او SMS Provider فعال وي.',
-                textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54)),
+              const Text(
+                'د امنیت لپاره د نوي حساب ایمیل باید تایید شي. د تایید تر بشپړېدو Login نشې کولای.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
             ],
           ),
         ),
