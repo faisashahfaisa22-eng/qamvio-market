@@ -23,6 +23,18 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.qamvio --project-name qamvio_market .
 
+      - name: Ensure Android internet permission
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+          if permission not in text:
+              text = text.replace('<application', f'    {permission}\\n    <application', 1)
+          manifest.write_text(text)
+          PY
+
       - name: Add a project-specific smoke test
         run: |
           mkdir -p test
