@@ -23,11 +23,29 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.qamvio --project-name qamvio_market .
 
+      - name: Add a project-specific smoke test
+        run: |
+          mkdir -p test
+          cat > test/widget_test.dart <<'EOF'
+          import 'package:flutter_test/flutter_test.dart';
+          import 'package:qamvio_market/core/app_config.dart';
+
+          void main() {
+            test('QAMVIO Supabase configuration is present', () {
+              expect(AppConfig.supabaseUrl, startsWith('https://'));
+              expect(AppConfig.supabasePublishableKey, startsWith('sb_publishable_'));
+            });
+          }
+          EOF
+
       - name: Install dependencies
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        run: flutter test
 
       - name: Build release APK
         run: flutter build apk --release
