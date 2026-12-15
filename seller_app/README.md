@@ -3,7 +3,7 @@
 Standalone Flutter Android app for QAMVIO marketplace sellers.
 
 ## Included in the first build
-- Email/password registration and login
+- Email/password registration and login with email verification and password recovery
 - Strong password validation and email verification
 - Seller-role request through the existing `qm_request_seller_role()` RPC
 - Shop application and pending/approved/suspended states
