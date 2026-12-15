@@ -1,0 +1,64 @@
+# QAMVIO Market — Supabase migration history
+
+Audit date: 2026-12-15 (UTC)
+
+## Source of truth and reconciliation status
+
+The connected Supabase project's `supabase_migrations.schema_migrations` table
+is the source of truth for what has been recorded as applied. It contains 18
+migration versions. The exact SQL text for each migration is retained in its
+`statements[1]` entry.
+
+All 18 applied migrations are now present in `supabase/migrations/` with
+filenames matching their exact remote version and name. Each repository file
+was compared byte-for-byte with the corresponding live
+`schema_migrations.statements[1]` value. All 18 comparisons passed.
+
+| Version (UTC) | Migration |
+| --- | --- |
+| 20261214055038 | secure_rls_auto_enable_and_public_defaults |
+| 20261214060710 | qamvio_market_phase1_migration_v3 |
+| 20261214060812 | qamvio_market_v3_1_integrity_privilege_patch |
+| 20261214061058 | qamvio_market_step3_revised_private_policy_helpers |
+| 20261214061208 | qamvio_market_phase1_foreign_key_indexes |
+| 20261214133632 | qamvio_market_step4a_auth_roles_storage |
+| 20261214134131 | qamvio_market_step4b_order_delivery_finance |
+| 20261214134931 | qamvio_market_step4c_workflow_hardening |
+| 20261214135206 | qamvio_market_step4d_settlement_generated_difference_fix |
+| 20261214135542 | qamvio_market_step4e_secure_buyer_reviews |
+| 20261214135634 | qamvio_market_step4f_review_visibility_rls_fix |
+| 20261214135828 | qamvio_market_step4g_remove_duplicate_review_index |
+| 20261214140218 | qamvio_market_step4h_admin_read_endpoints |
+| 20261215100659 | qamvio_mobile_client_column_grants |
+| 20261215100918 | qamvio_auth_only_catalog_reads |
+| 20261215105324 | jalalabad_delivery_zone |
+| 20261215110644 | seller_order_buyer_name_only |
+| 20261215145843 | qm_is_admin_security_invoker |
+
+## Recovery details
+
+- The original SQL for the first 13 migrations was recovered directly from the
+  already-applied Supabase migration ledger, not reconstructed from drafts.
+- The three recent migration files `20261215100659`,
+  `20261215100918`, and `20261215105324` were corrected to match their
+  recorded SQL exactly.
+- The buyer-name migration filename now matches the applied remote version
+  `20261215110644`, and its SQL matches the ledger exactly.
+- The unregistered `20261215130000_qamvio_admin_role_detection_rpc.sql`
+  source was moved out of the active migrations directory to
+  `supabase/archive/`. That older definition used `SECURITY DEFINER` and
+  was not recorded as an applied migration. Keeping it active could reintroduce
+  the Admin Security Advisor finding on a future push.
+- The verified replacement is recorded as
+  `20261215145843_qm_is_admin_security_invoker.sql`.
+
+## Safety and deployment notes
+
+- No historical migration was replayed against the live database during this
+  recovery; the SQL was read from the ledger and restored to GitHub only.
+- No table data was reset or recreated.
+- Do not manually insert or delete rows in
+  `supabase_migrations.schema_migrations`.
+- Before a future `supabase db push` or `supabase db reset`, run the Supabase
+  CLI migration list from a linked local checkout and confirm it reports all
+  18 versions as aligned. This environment did not run the CLI itself.

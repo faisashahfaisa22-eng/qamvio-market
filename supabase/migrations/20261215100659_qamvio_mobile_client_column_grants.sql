@@ -1,3 +1,4 @@
+
 -- Restore only the client privileges required by the QAMVIO mobile apps.
 -- All affected tables already have RLS enabled and the existing policies remain authoritative.
 
