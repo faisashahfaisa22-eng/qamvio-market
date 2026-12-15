@@ -553,7 +553,7 @@ class _SellerPasswordRecoveryScreenState
         }
       }
     } on AuthException catch (e) {
-      if (mounted) if (mounted) setState(() => error = authErrorMessage(e.message));
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
       if (mounted) setState(() => error = 'پاسورډ بدل نه شو. لینک بیا وغواړه.');
     } finally {
@@ -814,7 +814,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
       if (!mounted) return;
       setState(() {
         busyShopId = null;
-        error = e.message;
+        error = authErrorMessage(e.message);
       });
     } catch (e) {
       if (!mounted) return;
