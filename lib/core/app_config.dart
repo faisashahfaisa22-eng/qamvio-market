@@ -12,6 +12,9 @@ class AppConfig {
     defaultValue: 'sb_publishable_z4hP2eL9XxvMQnkZU5raeg_k_q8KsIy',
   );
 
+  // Supabase email confirmation deep link for the Android app.
+  static const authRedirectUrl = 'com.qamvio.qamvio_market://login-callback';
+
   static const defaultCountryCode = '+93';
   static const currencyCode = 'AFN';
 }
