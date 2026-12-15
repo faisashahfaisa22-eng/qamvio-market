@@ -130,6 +130,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
         final response = await supabase.auth.signUp(
           email: address,
           password: secret,
+          emailRedirectTo: AppConfig.authRedirectUrl,
         );
         if (response.session == null) {
           setState(() {
@@ -159,7 +160,11 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
     if (address.isEmpty) return;
     setState(() { busy = true; error = null; message = null; });
     try {
-      await supabase.auth.resend(type: OtpType.signup, email: address);
+      await supabase.auth.resend(
+        type: OtpType.signup,
+        email: address,
+        emailRedirectTo: AppConfig.authRedirectUrl,
+      );
       setState(() => message = 'د تایید لینک بیا ولېږل شو. خپل ایمیل وګوره.');
     } on AuthException catch (e) {
       setState(() => error = e.message);
