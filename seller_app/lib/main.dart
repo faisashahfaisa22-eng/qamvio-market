@@ -833,7 +833,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-            'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_district,delivery_street,order_items(product_name,qty,unit_price,line_total)')
+            'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_address_label,delivery_province,delivery_district,delivery_street,payment_method,payment_status,note,order_items(product_name,qty,unit_price,line_total)')
         .eq('shop_id', widget.shop['id'].toString())
         .order('placed_at', ascending: false)
         .limit(100);
@@ -933,12 +933,47 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                                 '${item['qty']} × ${item['unit_price']} AFN'),
                             trailing: Text('${item['line_total']} AFN'),
                           )),
-                      if (order['delivery_district'] != null)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Text(
-                              'پته: ${order['delivery_district']}، ${order['delivery_street'] ?? ''}'),
+                      const Divider(),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              'د سپارلو پته: ${order['delivery_address_label'] ?? 'پته'}',
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              '${order['delivery_province'] ?? ''}، ${order['delivery_district'] ?? ''}، ${order['delivery_street'] ?? ''}',
+                              textAlign: TextAlign.right,
+                            ),
+                          ],
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('د توکو بیه: ${order['subtotal']} AFN'),
+                            Text('Delivery: ${order['delivery_fee']} AFN'),
+                            Text(
+                              'د پیسو طریقه: ${order['payment_method'] == 'cod' ? 'د سپارلو پر مهال نغدې' : order['payment_method']}',
+                            ),
+                            Text('د تادیې حالت: ${order['payment_status']}'),
+                            Text(
+                              'ټولټال: ${order['total']} AFN',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                            if ((order['note'] ?? '').toString().isNotEmpty)
+                              Text('د مشتری یادښت: ${order['note']}'),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 10),
                       if (next.isNotEmpty)
                         SizedBox(
