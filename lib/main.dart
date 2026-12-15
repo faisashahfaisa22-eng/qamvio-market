@@ -629,7 +629,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               color: Color(0xFF176B52), size: 52),
           title: const Text('فرمایش ثبت شو!'),
           content: Text(
-            'Order No: ${order['order_no']}\\nټولټال: ${order['total']} AFN\\nPayment: Cash on Delivery',
+            'Order No: ${order['order_no']}\nټولټال: ${order['total']} AFN\nPayment: Cash on Delivery',
             textAlign: TextAlign.center,
           ),
           actions: [
