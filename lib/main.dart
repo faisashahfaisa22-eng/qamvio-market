@@ -529,7 +529,7 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
         }
       }
     } on AuthException catch (e) {
-      if (mounted) if (mounted) setState(() => error = authErrorMessage(e.message));
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
       if (mounted) setState(() => error = 'پاسورډ بدل نه شو. لینک بیا وغواړه.');
     } finally {
