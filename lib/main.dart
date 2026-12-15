@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
+import 'core/delivery_pricing.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -564,19 +565,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   int estimatedDeliveryFee(Map<String, dynamic> zone, CartStore cart) {
-    final freeAbove = (zone['free_above'] as num?)?.toInt();
-    if (freeAbove != null && cart.total >= freeAbove) return 0;
     final weight = cart.items.fold<double>(
       0,
       (sum, item) =>
           sum + ((item['weight_kg'] as num?)?.toDouble() ?? 0) *
               ((item['qty'] as num?)?.toDouble() ?? 0),
     );
-    final base = (zone['base_fee'] as num?)?.toInt() ?? 0;
-    final perKg = (zone['per_kg_fee'] as num?)?.toInt() ?? 0;
-    final roundedKg = weight.ceil();
-    final extraKg = roundedKg > 1 ? roundedKg - 1 : 0;
-    return base + perKg * extraKg;
+    return DeliveryPricing.estimate(
+      subtotal: cart.total,
+      totalWeightKg: weight,
+      baseFee: (zone['base_fee'] as num?)?.toInt() ?? 0,
+      perKgFee: (zone['per_kg_fee'] as num?)?.toInt() ?? 0,
+      freeAbove: (zone['free_above'] as num?)?.toInt(),
+    );
   }
 
   Future<void> placeOrder(List<Map<String, dynamic>> zones) async {
