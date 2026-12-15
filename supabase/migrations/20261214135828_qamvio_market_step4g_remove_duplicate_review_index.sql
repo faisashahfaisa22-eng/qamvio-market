@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS public.reviews_one_per_order_uidx;
