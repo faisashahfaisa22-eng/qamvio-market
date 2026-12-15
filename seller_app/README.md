@@ -9,7 +9,9 @@ Standalone Flutter Android app for QAMVIO marketplace sellers.
 - Shop application and pending/approved/suspended states
 - Seller overview dashboard
 - Seller order list and permitted status transitions
-- Product creation, optional product image upload, and stock adjustments
+- Product creation, editing, listing visibility, soft deletion, image upload and stock adjustments
+- Seller wallet balance, reserved balance, transaction history and payout requests
+- Seller notifications with read/unread state
 - Seller profile and sign-out
 
 ## Shared backend
