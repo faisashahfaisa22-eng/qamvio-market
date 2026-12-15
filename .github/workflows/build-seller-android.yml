@@ -1,0 +1,91 @@
+name: Build QAMVIO SELLER Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'seller_app/**'
+      - '.github/workflows/build-seller-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-seller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: seller_app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project
+        run: flutter create --platforms=android --org com.qamvio --project-name qamvio_seller .
+
+      - name: Ensure Android internet permission
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+          if permission not in text:
+              text = text.replace('<application', f'    {permission}\n    <application', 1)
+          manifest.write_text(text)
+          PY
+
+      - name: Configure QAMVIO SELLER email verification deep link
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          scheme = 'android:scheme="com.qamvio.qamvio-seller"'
+          if scheme not in text:
+              start = text.find('android:name=".MainActivity"')
+              if start < 0:
+                  raise SystemExit("MainActivity not found in AndroidManifest.xml")
+              activity_end = text.find("</activity>", start)
+              if activity_end < 0:
+                  raise SystemExit("Could not locate MainActivity block")
+              deep_link = """
+                      <!-- QAMVIO SELLER Supabase email verification -->
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="com.qamvio.qamvio-seller" android:host="seller-login-callback" />
+                      </intent-filter>
+              """
+              text = text[:activity_end] + deep_link + text[activity_end:]
+              manifest.write_text(text)
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload seller APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: qamvio-seller-android-apk
+          path: seller_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
