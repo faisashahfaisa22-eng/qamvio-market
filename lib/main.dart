@@ -85,9 +85,14 @@ class AuthGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) => StreamBuilder<AuthState>(
     stream: supabase.auth.onAuthStateChange,
-    builder: (context, snapshot) => supabase.auth.currentSession == null
-        ? const EmailAuthScreen()
-        : const MarketShell(),
+    builder: (context, snapshot) {
+      if (snapshot.data?.event == AuthChangeEvent.passwordRecovery) {
+        return const PasswordRecoveryScreen();
+      }
+      return supabase.auth.currentSession == null
+          ? const EmailAuthScreen()
+          : const MarketShell();
+    },
   );
 }
 
@@ -104,6 +109,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
   final password = TextEditingController();
   bool isRegister = false;
   bool busy = false;
+  bool hidePassword = true;
   bool waitingForVerification = false;
   String? message;
   String? error;
@@ -161,6 +167,29 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
       setState(() => error = e.message);
     } catch (_) {
       setState(() => error = 'اوس مهال غوښتنه بشپړه نه شوه. بیا هڅه وکړه.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> sendPasswordReset() async {
+    final address = email.text.trim().toLowerCase();
+    if (address.isEmpty || !address.contains('@')) {
+      setState(() => error = 'لومړی صحیح ایمیل ولیکه.');
+      return;
+    }
+    setState(() { busy = true; error = null; message = null; });
+    try {
+      await supabase.auth.resetPasswordForEmail(
+        address,
+        redirectTo: AppConfig.authRedirectUrl,
+      );
+      setState(() => message =
+          'که دا ایمیل حساب ولري، د پاسورډ بدلولو لینک به ورته ولېږل شي. Inbox او Spam وګوره.');
+    } on AuthException catch (e) {
+      setState(() => error = e.message);
+    } catch (_) {
+      setState(() => error = 'د پاسورډ لینک ونه لېږل شو. بیا هڅه وکړه.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -243,11 +272,18 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: password,
-                  obscureText: true,
+                  obscureText: hidePassword,
                   textDirection: TextDirection.ltr,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Password',
-                    prefixIcon: Icon(Icons.lock_outline),
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      onPressed: () => setState(
+                          () => hidePassword = !hidePassword),
+                      icon: Icon(hidePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -255,6 +291,11 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                   onPressed: busy ? null : submit,
                   child: Text(busy ? 'لږ صبر وکړئ...' : (isRegister ? 'حساب جوړ کړه' : 'Login')),
                 ),
+                if (!isRegister)
+                  TextButton(
+                    onPressed: busy ? null : sendPasswordReset,
+                    child: const Text('پاسورډ دې هېر شوی؟'),
+                  ),
                 TextButton(
                   onPressed: busy ? null : () => setState(() {
                     isRegister = !isRegister;
@@ -296,6 +337,119 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                 style: TextStyle(fontSize: 12, color: Colors.black54),
               ),
             ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class PasswordRecoveryScreen extends StatefulWidget {
+  const PasswordRecoveryScreen({super.key});
+
+  @override
+  State<PasswordRecoveryScreen> createState() => _PasswordRecoveryScreenState();
+}
+
+class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
+  final formKey = GlobalKey<FormState>();
+  final password = TextEditingController();
+  final confirmPassword = TextEditingController();
+  bool busy = false;
+  bool hidePassword = true;
+  String? error;
+
+  Future<void> savePassword() async {
+    if (!formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() { busy = true; error = null; });
+    try {
+      await supabase.auth.updateUser(
+        UserAttributes(password: password.text),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('پاسورډ بدل شو. اوس په نوي پاسورډ Login وکړه.')),
+      );
+      await supabase.auth.signOut();
+    } on AuthException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => error = 'پاسورډ بدل نه شو. لینک بیا وغواړه.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    password.dispose();
+    confirmPassword.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('نوی پاسورډ جوړ کړه')),
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Form(
+              key: formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(Icons.lock_reset, size: 64, color: Color(0xFF176B52)),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'خپل نوی قوي پاسورډ ولیکه.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 20),
+                  TextFormField(
+                    controller: password,
+                    obscureText: hidePassword,
+                    textDirection: TextDirection.ltr,
+                    decoration: InputDecoration(
+                      labelText: 'نوی پاسورډ',
+                      suffixIcon: IconButton(
+                        onPressed: () => setState(() => hidePassword = !hidePassword),
+                        icon: Icon(hidePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                      ),
+                    ),
+                    validator: (value) {
+                      if (value == null || !PasswordPolicy.isStrong(value)) {
+                        return '۸+ توري، غټ/کوچنی حرف، شمېره او نښه وکاروه.';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: confirmPassword,
+                    obscureText: hidePassword,
+                    textDirection: TextDirection.ltr,
+                    decoration: const InputDecoration(labelText: 'پاسورډ بیا ولیکه'),
+                    validator: (value) => value != password.text
+                        ? 'دواړه پاسورډونه یو شان نه دي.'
+                        : null,
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(error!, style: const TextStyle(color: Colors.red)),
+                  ],
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: busy ? null : savePassword,
+                    child: Text(busy ? 'لږ صبر وکړه...' : 'پاسورډ بدل کړه'),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
