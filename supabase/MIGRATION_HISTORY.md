@@ -2,11 +2,17 @@
 
 Audit date: 2026-12-15 (UTC)
 
-## Source of truth
+## Source of truth and reconciliation status
 
-The connected Supabase project's migration history is the source of truth for
-what has been recorded as applied. The live database currently reports 18
-applied migrations:
+The connected Supabase project's `supabase_migrations.schema_migrations` table
+is the source of truth for what has been recorded as applied. It contains 18
+migration versions. The exact SQL text for each migration is retained in its
+`statements[1]` entry.
+
+All 18 applied migrations are now present in `supabase/migrations/` with
+filenames matching their exact remote version and name. Each repository file
+was compared byte-for-byte with the corresponding live
+`schema_migrations.statements[1]` value. All 18 comparisons passed.
 
 | Version (UTC) | Migration |
 | --- | --- |
@@ -29,48 +35,30 @@ applied migrations:
 | 20261215110644 | seller_order_buyer_name_only |
 | 20261215145843 | qm_is_admin_security_invoker |
 
-## Repository alignment completed
+## Recovery details
 
-- The buyer-name migration filename now matches the exact applied remote version
-  `20261215110644`. Its SQL was checked against the live column, default,
-  trigger, trigger function, and column grants before the filename was changed.
-- The unregistered `20261215130000_qamvio_admin_role_detection_rpc.sql` source
-  was moved out of the active migrations directory to `supabase/archive/`.
-  The live function already existed, but that version was absent from the
-  remote migration history. Keeping it in the active migrations directory
-  would cause a future push to reapply the SECURITY DEFINER definition.
+- The original SQL for the first 13 migrations was recovered directly from the
+  already-applied Supabase migration ledger, not reconstructed from drafts.
+- The three recent migration files `20261215100659`,
+  `20261215100918`, and `20261215105324` were corrected to match their
+  recorded SQL exactly.
+- The buyer-name migration filename now matches the applied remote version
+  `20261215110644`, and its SQL matches the ledger exactly.
+- The unregistered `20261215130000_qamvio_admin_role_detection_rpc.sql`
+  source was moved out of the active migrations directory to
+  `supabase/archive/`. That older definition used `SECURITY DEFINER` and
+  was not recorded as an applied migration. Keeping it active could reintroduce
+  the Admin Security Advisor finding on a future push.
 - The verified replacement is recorded as
   `20261215145843_qm_is_admin_security_invoker.sql`.
-- The three other recent migration files match their remote versions:
-  `20261215100659`, `20261215100918`, and `20261215105324`.
 
-## Historical source gap — not yet reconciled
+## Safety and deployment notes
 
-The first 13 remote migrations (versions from `20261214055038` through
-`20261214140218`) are not present as exact SQL migration files in the
-repository. The GitHub history confirms that the active migrations directory
-was added later and does not contain those original scripts.
-
-The Library contains related files such as `qamvio_market_v3_1_patch.sql`,
-`qamvio_market_step3_revised.sql`, and `qamvio_market_combined.sql`.
-Those documents explicitly identify the combined package and Step 3 as
-DRAFT / NOT EXECUTED and require the original V3 migration. They are not
-authoritative replacements for the 13 applied remote migrations. In
-particular, the original V3 and Step 4A–4H SQL sources were not recovered.
-
-Do not create empty placeholder migrations, replay those draft scripts against
-the live database, or manually insert/delete rows in
-`supabase_migrations.schema_migrations`.
-
-## Required recovery before database reset or further migration pushes
-
-The 13 missing historical SQL sources must either be recovered exactly, or
-the team must deliberately adopt a reviewed schema-baseline migration from
-the current remote database. The latter requires the Supabase CLI workflow
-(`supabase db pull` plus carefully reviewed migration-history repair) from a
-linked local checkout. That workflow is not performed by this repository-only
-audit. Until it is completed and verified, do not run `supabase db reset` or
-`supabase db push` against this project.
-
-The live database schema and data were not reset or recreated during this
-audit.
+- No historical migration was replayed against the live database during this
+  recovery; the SQL was read from the ledger and restored to GitHub only.
+- No table data was reset or recreated.
+- Do not manually insert or delete rows in
+  `supabase_migrations.schema_migrations`.
+- Before a future `supabase db push` or `supabase db reset`, run the Supabase
+  CLI migration list from a linked local checkout and confirm it reports all
+  18 versions as aligned. This environment did not run the CLI itself.
