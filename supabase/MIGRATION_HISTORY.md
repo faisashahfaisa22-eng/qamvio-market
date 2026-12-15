@@ -55,15 +55,32 @@ migration was also compared byte-for-byte with its live ledger statement.
 - Migration `20261215182831` fixes rider assignment: the Admin RPC now checks
   that the target rider has an active user record and a `rider` role, rather
   than incorrectly checking whether the Admin caller has the rider role.
-- A database regression test for this authorization check is stored at
-  `supabase/tests/admin_assign_delivery_rider_role.sql`.
+- A seven-assertion pgTAP regression test for this authorization check is stored
+  at `supabase/tests/admin_assign_delivery_rider_role.sql`.
+
+## Verification
+
+- The rider-assignment fix was first tested inside a transaction that was
+  rolled back, then applied as the new migration.
+- The deployed function passed a second transaction-scoped Admin/Rider test:
+  assignment succeeded, the COD amount matched the order total, the rider saw
+  the assigned delivery, and the rider could not mark themselves available
+  while that delivery remained active.
+- A 12-check transaction-scoped Buyer/Seller/Admin/Rider workflow test passed:
+  Buyer order creation and stock reservation; cross-Buyer and cross-Seller
+  isolation; Seller status transitions; Admin rider assignment; Rider pickup;
+  rejection of incorrect COD; exact-COD delivery completion; review and refund;
+  Seller payout; and Admin dashboard access.
+- Two additional review-visibility checks passed: a visible review was readable
+  by an anonymous visitor, and a hidden review was no longer publicly visible.
+- All synthetic workflow records and temporary Auth verification changes were
+  rolled back. No test data was retained in production.
+- The new migration source matches its live ledger statement byte-for-byte.
 
 ## Safety and deployment notes
 
 - No historical migration was replayed against the live database during the
   original recovery; the SQL was read from the ledger and restored to GitHub.
-- The rider-assignment fix was first tested inside a transaction that was
-  rolled back, then applied as the new migration.
 - No production table data was reset or recreated.
 - Do not manually insert or delete rows in
   `supabase_migrations.schema_migrations`.
