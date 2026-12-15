@@ -22,6 +22,10 @@ The two apps use separate deep-link schemes so an email verification link opens 
 
 Both apps use the existing QAMVIO Supabase project. The Seller app uses the existing seller-role, shop, product, stock, order, wallet and payout RPCs. RLS policies remain enabled; the mobile-client grants are deliberately limited by role and, for product updates, by column.
 
+## Buyer checkout prerequisite
+
+The Buyer app now has a checkout and order-history flow. The current database has no delivery-zone records yet, so checkout safely remains unavailable until an administrator configures active zones with province, district, base fee, per-kg fee, free-delivery threshold and minimum order amount. The order RPC calculates the final fee and validates the zone server-side.
+
 ## Android builds
 
 - Buyer workflow: GitHub Actions workflow **Build QAMVIO Android APK**, artifact `qamvio-market-android-apk`.
