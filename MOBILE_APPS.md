@@ -9,6 +9,14 @@ QAMVIO is split into two independently installable Android applications that sha
 | Buyer | Repository root | `com.qamvio.qamvio_market` | QAMVIO MARKET |
 | Seller | `seller_app/` | `com.qamvio.qamvio_seller` | QAMVIO SELLER |
 
+## Authentication requirements
+
+- Both apps require email/password authentication and include an email-verification resend flow.
+- Registration enforces a strong password: at least 8 characters, with uppercase and lowercase letters, a number and a symbol.
+- Keep email confirmation enabled in Supabase Auth.
+- The requested 3,000-second verification-link / email OTP expiry is a Supabase Dashboard setting, not a database setting. Set it under Authentication → Providers → Email → Email OTP Expiration to `3000` seconds. This controls the email confirmation link / OTP validity; it does not make the user's password expire.
+- Project-level Auth settings must be checked in the Supabase Dashboard.
+
 ## Supabase Auth redirect URLs
 
 Add both URLs in Supabase Dashboard → Authentication → URL Configuration → Redirect URLs:
