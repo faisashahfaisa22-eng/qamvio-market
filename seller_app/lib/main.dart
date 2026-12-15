@@ -514,11 +514,9 @@ class _SellerAccessGateState extends State<SellerAccessGate> {
 
     // Check the signed-in user's own role first. Admins must not be sent
     // through seller onboarding or be assigned a seller role automatically.
-    final roleRows = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', user.id);
-    final isAdmin = roleRows.any((row) => row['role'] == 'admin');
+    // Use the SECURITY DEFINER RPC so admin detection does not depend
+    // on direct table visibility or client-side RLS behavior.
+    final isAdmin = await supabase.rpc('qm_is_admin') == true;
     if (isAdmin) {
       return const _SellerAccessData(isAdmin: true, shops: []);
     }
