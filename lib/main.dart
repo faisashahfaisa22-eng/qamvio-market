@@ -283,6 +283,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
             'language': 'ps',
           },
         );
+        if (!mounted) return;
         if (response.session == null) {
           setState(() {
             waitingForVerification = true;
@@ -298,9 +299,9 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
         );
       }
     } on AuthException catch (e) {
-      setState(() => error = e.message);
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
-      setState(() => error = 'اوس مهال غوښتنه بشپړه نه شوه. بیا هڅه وکړه.');
+      if (mounted) setState(() => error = 'اوس مهال غوښتنه بشپړه نه شوه. بیا هڅه وکړه.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -318,12 +319,13 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
         address,
         redirectTo: AppConfig.authRedirectUrl,
       );
+      if (!mounted) return;
       setState(() => message =
           'که دا ایمیل حساب ولري، د پاسورډ بدلولو لینک به ورته ولېږل شي. Inbox او Spam وګوره.');
     } on AuthException catch (e) {
-      setState(() => error = e.message);
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
-      setState(() => error = 'د پاسورډ لینک ونه لېږل شو. بیا هڅه وکړه.');
+      if (mounted) setState(() => error = 'د پاسورډ لینک ونه لېږل شو. بیا هڅه وکړه.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -339,11 +341,12 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
         email: address,
         emailRedirectTo: AppConfig.authRedirectUrl,
       );
+      if (!mounted) return;
       setState(() => message = 'د تایید لینک بیا ولېږل شو. خپل ایمیل وګوره.');
     } on AuthException catch (e) {
-      setState(() => error = e.message);
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
-      setState(() => error = 'د تایید لینک بیا لېږل ناکام شول.');
+      if (mounted) setState(() => error = 'د تایید لینک بیا لېږل ناکام شول.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -491,7 +494,22 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
   final confirmPassword = TextEditingController();
   bool busy = false;
   bool hidePassword = true;
+  bool passwordUpdated = false;
   String? error;
+
+  Future<void> returnToLogin() async {
+    if (busy) return;
+    setState(() { busy = true; error = null; });
+    try {
+      await supabase.auth.signOut();
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'پاسورډ بدل شوی؛ خو له حسابه وتل ونه شول. بیا هڅه وکړه.');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   Future<void> savePassword() async {
     if (!formKey.currentState!.validate()) return;
@@ -502,12 +520,16 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
         UserAttributes(password: password.text),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('پاسورډ بدل شو. اوس په نوي پاسورډ Login وکړه.')),
-      );
-      await supabase.auth.signOut();
+      setState(() { passwordUpdated = true; error = null; });
+      try {
+        await supabase.auth.signOut();
+      } catch (_) {
+        if (mounted) {
+          setState(() => error = 'پاسورډ بدل شو. د Login لپاره لاندې تڼۍ ووهه.');
+        }
+      }
     } on AuthException catch (e) {
-      if (mounted) setState(() => error = e.message);
+      if (mounted) if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
       if (mounted) setState(() => error = 'پاسورډ بدل نه شو. لینک بیا وغواړه.');
     } finally {
@@ -577,10 +599,16 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
                     Text(error!, style: const TextStyle(color: Colors.red)),
                   ],
                   const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: busy ? null : savePassword,
-                    child: Text(busy ? 'لږ صبر وکړه...' : 'پاسورډ بدل کړه'),
-                  ),
+                  if (passwordUpdated)
+                    FilledButton(
+                      onPressed: busy ? null : returnToLogin,
+                      child: Text(busy ? 'لږ صبر وکړه...' : 'Login ته ستانه شه'),
+                    )
+                  else
+                    FilledButton(
+                      onPressed: busy ? null : savePassword,
+                      child: Text(busy ? 'لږ صبر وکړه...' : 'پاسورډ بدل کړه'),
+                    ),
                 ],
               ),
             ),
@@ -1592,7 +1620,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 20),
             OutlinedButton.icon(
-              onPressed: () => supabase.auth.signOut(),
+              onPressed: () => signOutWithFeedback(context),
               icon: const Icon(Icons.logout),
               label: const Text('له حسابه وتل'),
             ),
