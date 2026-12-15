@@ -27,7 +27,7 @@ BEGIN
     RAISE EXCEPTION 'admin_assign_delivery must pin an empty search_path';
   END IF;
 
-  IF position('ur.user_id = p_rider_id' IN v_source) = 0
+  IF position('u.id = p_rider_id' IN v_source) = 0
      OR position('ur.role = ''rider''' IN v_source) = 0
      OR position('u.is_active' IN v_source) = 0 THEN
     RAISE EXCEPTION 'admin_assign_delivery must validate the target rider role and active user';
