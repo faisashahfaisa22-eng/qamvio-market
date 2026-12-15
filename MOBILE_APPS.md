@@ -59,9 +59,39 @@ Both apps use the existing QAMVIO Supabase project. The Seller app uses the exis
 
 The Buyer app has checkout, order history, cancellation and order-status notifications. An active Jalalabad City zone is configured in Supabase: Nangarhar / Jalalabad, AFN 50 base delivery (first kg included), AFN 10 for each additional kg, AFN 200 minimum order, and free delivery from AFN 2,000. The order RPC calculates the final fee server-side and validates the zone. Other districts are not enabled yet.
 
-## Android builds
+## Android builds and production signing
 
-- Buyer workflow: GitHub Actions workflow **Build QAMVIO Android APK**, artifact `qamvio-market-android-apk`.
-- Seller workflow: GitHub Actions workflow **Build QAMVIO SELLER Android APK**, artifact `qamvio-seller-android-apk`.
+- Buyer workflow: GitHub Actions workflow **Build QAMVIO Android APK**.
+- Seller workflow: GitHub Actions workflow **Build QAMVIO SELLER Android APK**.
+- Without signing secrets, the workflows publish clearly named **test APK** artifacts. These are not Play Store release builds.
+- With all signing secrets configured, the workflows sign both APKs with the upload keystore, verify the APK signature using Android `apksigner`, and publish **release APK** artifacts.
+- Both workflows run Flutter analysis, Flutter tests, and Python tests for the signing helper before building.
 
-Both workflows run Flutter analysis and tests before building a release APK.
+### One-time GitHub Actions secrets
+
+Create one Android upload keystore and keep a secure offline backup. The same upload key can sign both QAMVIO apps because they have different Android application IDs.
+
+Generate the key locally (do not commit the keystore):
+
+```bash
+keytool -genkeypair -v -keystore qamvio-upload.jks -storetype JKS -keyalg RSA -keysize 4096 -validity 10000 -alias qamvio-upload
+```
+
+Convert the keystore to one-line Base64:
+
+- Linux: `base64 -w 0 qamvio-upload.jks`
+- macOS: `base64 < qamvio-upload.jks | tr -d '\\n'`
+- PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("qamvio-upload.jks"))`
+
+In GitHub → repository **Settings → Secrets and variables → Actions**, add these repository secrets:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Base64 output from the keystore file |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password chosen during key generation |
+| `ANDROID_KEY_ALIAS` | `qamvio-upload` |
+| `ANDROID_KEY_PASSWORD` | Password for the key alias |
+
+Never put the keystore, passwords, or Base64 keystore data in source control, issues, or pull-request comments. Do not lose the keystore or its passwords: future updates to the same Play Store app must use the registered upload key (or the official Play App Signing key-reset process).
+
+After all four secrets are saved, run both Android workflows manually from **Actions → Build QAMVIO Android APK / Build QAMVIO SELLER Android APK → Run workflow**. The workflows will then produce signature-verified release APK artifacts.
