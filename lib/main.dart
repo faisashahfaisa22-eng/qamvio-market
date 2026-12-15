@@ -99,6 +99,7 @@ class EmailAuthScreen extends StatefulWidget {
 }
 
 class _EmailAuthScreenState extends State<EmailAuthScreen> {
+  final fullName = TextEditingController();
   final email = TextEditingController();
   final password = TextEditingController();
   bool isRegister = false;
@@ -113,6 +114,10 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
     final secret = password.text;
     if (address.isEmpty || !address.contains('@')) {
       setState(() => error = 'مهرباني وکړئ صحیح ایمیل ولیکئ.');
+      return;
+    }
+    if (isRegister && fullName.text.trim().length < 2) {
+      setState(() => error = 'مهرباني وکړئ خپل بشپړ نوم ولیکئ.');
       return;
     }
     if (secret.isEmpty) {
@@ -133,6 +138,10 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
           email: address,
           password: secret,
           emailRedirectTo: AppConfig.authRedirectUrl,
+          data: {
+            'full_name': fullName.text.trim(),
+            'language': 'ps',
+          },
         );
         if (response.session == null) {
           setState(() {
@@ -179,6 +188,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
 
   @override
   void dispose() {
+    fullName.dispose();
     email.dispose();
     password.dispose();
     super.dispose();
@@ -207,6 +217,18 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 14),
+              if (isRegister && !waitingForVerification) ...[
+                TextField(
+                  controller: fullName,
+                  textDirection: TextDirection.rtl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'بشپړ نوم',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(
                 controller: email,
                 keyboardType: TextInputType.emailAddress,
@@ -1124,27 +1146,126 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
   }
 }
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late Future<Map<String, dynamic>?> profile;
+
+  @override
+  void initState() {
+    super.initState();
+    profile = loadProfile();
+  }
+
+  Future<Map<String, dynamic>?> loadProfile() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) return null;
+    final row = await supabase
+        .from('users')
+        .select('id,full_name,phone,language,is_active')
+        .eq('id', user.id)
+        .maybeSingle();
+    return row == null ? null : Map<String, dynamic>.from(row);
+  }
+
+  Future<void> editName(String currentName) async {
+    final user = supabase.auth.currentUser;
+    if (user == null) return;
+    final controller = TextEditingController(text: currentName);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('خپل نوم بدل کړه'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textDirection: TextDirection.rtl,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'بشپړ نوم'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('لغوه'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('ثبت کړه'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null) return;
+    final name = value.trim();
+    if (name.length < 2) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('مهرباني وکړئ صحیح نوم ولیکئ.')),
+        );
+      }
+      return;
+    }
+    try {
+      await supabase.from('users').update({'full_name': name}).eq('id', user.id);
+      if (mounted) {
+        setState(() => profile = loadProfile());
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('نوم په بریالیتوب ثبت شو.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('نوم ثبت نه شو: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = supabase.auth.currentUser;
     return Scaffold(
       appBar: AppBar(title: const Text('زما حساب')),
-      body: FutureBuilder(
-        future: user == null ? null : supabase.from('users')
-          .select('id,full_name,phone,language,is_active').eq('id', user.id).maybeSingle(),
+      body: FutureBuilder<Map<String, dynamic>?>(
+        future: profile,
         builder: (context, snap) {
-          final profile = snap.data;
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return Center(child: Text('حساب لوډ نه شو: ${snap.error}'));
+          }
+          final data = snap.data;
+          final name = data?['full_name']?.toString() ?? '';
           return ListView(padding: const EdgeInsets.all(20), children: [
             const CircleAvatar(radius: 38, child: Icon(Icons.person, size: 38)),
             const SizedBox(height: 12),
-            Center(child: Text(profile?['full_name']?.toString() ?? 'QAMVIO کارن')),
-            Center(child: Text(profile?['phone']?.toString() ?? user?.phone ?? '')),
+            Center(
+              child: Text(
+                name.isEmpty ? 'QAMVIO کارن' : name,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+              ),
+            ),
+            Center(child: Text(data?['phone']?.toString() ?? user?.phone ?? '')),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => editName(name),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('نوم بدل کړه'),
+            ),
             const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: () => supabase.auth.signOut(),
-              icon: const Icon(Icons.logout), label: const Text('له حسابه وتلئ')),
+              icon: const Icon(Icons.logout),
+              label: const Text('له حسابه وتل'),
+            ),
           ]);
         },
       ),
