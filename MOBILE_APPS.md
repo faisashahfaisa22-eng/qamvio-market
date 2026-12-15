@@ -11,9 +11,10 @@ QAMVIO is split into two independently installable Android applications that sha
 
 ## Authentication requirements
 
-- Both apps require email/password authentication and include an email-verification resend flow.
+- Both apps require email/password authentication, include an email-verification resend flow, and let users request a password-reset email.
 - Registration enforces a strong password: at least 8 characters, with uppercase and lowercase letters, a number and a symbol.
 - Keep email confirmation enabled in Supabase Auth.
+- Password recovery uses the same app-specific deep-link redirect configured below. When the user opens the recovery email, the app asks for a new strong password.
 - The requested 3,000-second verification-link / email OTP expiry is a Supabase Dashboard setting, not a database setting. Set it under Authentication → Providers → Email → Email OTP Expiration to `3000` seconds. This controls the email confirmation link / OTP validity; it does not make the user's password expire.
 - Project-level Auth settings must be checked in the Supabase Dashboard.
 
