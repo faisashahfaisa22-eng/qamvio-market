@@ -1,20 +1,50 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
+import 'core/auth_error_message.dart';
+import 'core/secure_auth_storage.dart';
 import 'core/password_policy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(
-    url: AppConfig.supabaseUrl,
-    anonKey: AppConfig.supabasePublishableKey,
-  );
-  runApp(const QamvioSellerApp());
+  try {
+    await Supabase.initialize(
+      url: AppConfig.supabaseUrl,
+      anonKey: AppConfig.supabasePublishableKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureAuthStorage(),
+      ),
+    );
+    runApp(const QamvioSellerApp());
+  } catch (_) {
+    runApp(const SupabaseStartupErrorApp());
+  }
 }
 
 final supabase = Supabase.instance.client;
+
+class SupabaseStartupErrorApp extends StatelessWidget {
+  const SupabaseStartupErrorApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'QAMVIO SELLER له سرور سره وصل نه شو. انټرنېټ وګوره او اپلیکیشن بیا خلاص کړه.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      );
+}
 const brandGreen = Color(0xFF087A50);
 const pageBackground = Color(0xFFF5F8F6);
 
@@ -49,22 +79,124 @@ class QamvioSellerApp extends StatelessWidget {
   }
 }
 
-class AuthGate extends StatelessWidget {
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<AuthState>(
-      stream: supabase.auth.onAuthStateChange,
-      builder: (context, snapshot) {
-        if (snapshot.data?.event == AuthChangeEvent.passwordRecovery) {
-          return const SellerPasswordRecoveryScreen();
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  StreamSubscription<AuthState>? _authSubscription;
+  bool _passwordRecoveryActive = false;
+  bool _authStreamUnavailable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenToAuthChanges();
+  }
+
+  void _listenToAuthChanges() {
+    _authSubscription?.cancel();
+    _authSubscription = supabase.auth.onAuthStateChange.listen(
+      (state) {
+        if (!mounted) return;
+        setState(() {
+          _authStreamUnavailable = false;
+          if (state.event == AuthChangeEvent.passwordRecovery) {
+            _passwordRecoveryActive = true;
+          } else if (state.event == AuthChangeEvent.signedOut) {
+            _passwordRecoveryActive = false;
+          }
+        });
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!mounted) return;
+        if (supabase.auth.currentSession == null) {
+          setState(() => _authStreamUnavailable = true);
+        } else {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('د حساب اړیکه لنډمهاله ستونزه لري. انټرنېټ وګوره.'),
+            ),
+          );
         }
-        return supabase.auth.currentSession == null
-            ? const SellerAuthScreen()
-            : const SellerAccessGate();
       },
     );
+  }
+
+  void _continueToLogin() {
+    if (mounted) setState(() => _authStreamUnavailable = false);
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_passwordRecoveryActive) return const SellerPasswordRecoveryScreen();
+    if (_authStreamUnavailable && supabase.auth.currentSession == null) {
+      return AuthConnectionErrorScreen(onContinue: _continueToLogin);
+    }
+    return supabase.auth.currentSession == null
+        ? const SellerAuthScreen()
+        : const SellerAccessGate();
+  }
+}
+
+class AuthConnectionErrorScreen extends StatelessWidget {
+  const AuthConnectionErrorScreen({super.key, required this.onContinue});
+
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.cloud_off_outlined,
+                      size: 58, color: Colors.orange),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'د حساب له سرور سره اړیکه نشته.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'انټرنېټ وګوره. بیا Login ته لاړ شه او هڅه وکړه.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    onPressed: onContinue,
+                    child: const Text('Login ته دوام ورکړه'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+Future<void> signOutWithFeedback(BuildContext context) async {
+  try {
+    await supabase.auth.signOut();
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('له حسابه وتل بشپړ نه شول. بیا هڅه وکړه.')),
+      );
+    }
   }
 }
 
@@ -110,6 +242,7 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
             'language': 'ps',
           },
         );
+        if (!mounted) return;
         if (result.session == null) {
           setState(() {
             waitingForEmail = true;
@@ -126,9 +259,9 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
         );
       }
     } on AuthException catch (e) {
-      setState(() => error = e.message);
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
-      setState(() => error = 'اوس مهال غوښتنه بشپړه نه شوه. بیا هڅه وکړه.');
+      if (mounted) setState(() => error = 'اوس مهال غوښتنه بشپړه نه شوه. بیا هڅه وکړه.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -151,12 +284,13 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
         address,
         redirectTo: AppConfig.authRedirectUrl,
       );
+      if (!mounted) return;
       setState(() => message =
           'که دا ایمیل حساب ولري، د پاسورډ بدلولو لینک به ورته ولېږل شي. Inbox او Spam وګوره.');
     } on AuthException catch (e) {
-      setState(() => error = e.message);
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
-      setState(() => error = 'د پاسورډ لینک ونه لېږل شو. بیا هڅه وکړه.');
+      if (mounted) setState(() => error = 'د پاسورډ لینک ونه لېږل شو. بیا هڅه وکړه.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -179,11 +313,12 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
         email: address,
         emailRedirectTo: AppConfig.authRedirectUrl,
       );
+      if (!mounted) return;
       setState(() => message = 'د تایید لینک بیا ولېږل شو. خپل ایمیل وګوره.');
     } on AuthException catch (e) {
-      setState(() => error = e.message);
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
-      setState(() => error = 'د تایید لینک بیا لېږل ناکام شول.');
+      if (mounted) setState(() => error = 'د تایید لینک بیا لېږل ناکام شول.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -374,7 +509,25 @@ class _SellerPasswordRecoveryScreenState
   final confirmPassword = TextEditingController();
   bool busy = false;
   bool hidePassword = true;
+  bool passwordUpdated = false;
   String? error;
+
+  Future<void> returnToLogin() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await supabase.auth.signOut();
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'پاسورډ بدل شوی؛ خو له حسابه وتل ونه شول. بیا هڅه وکړه.');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   Future<void> savePassword() async {
     if (!formKey.currentState!.validate()) return;
@@ -388,14 +541,19 @@ class _SellerPasswordRecoveryScreenState
         UserAttributes(password: password.text),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('پاسورډ بدل شو. اوس په نوي پاسورډ Login وکړه.'),
-        ),
-      );
-      await supabase.auth.signOut();
+      setState(() {
+        passwordUpdated = true;
+        error = null;
+      });
+      try {
+        await supabase.auth.signOut();
+      } catch (_) {
+        if (mounted) {
+          setState(() => error = 'پاسورډ بدل شو. د Login لپاره لاندې تڼۍ ووهه.');
+        }
+      }
     } on AuthException catch (e) {
-      if (mounted) setState(() => error = e.message);
+      if (mounted) setState(() => error = authErrorMessage(e.message));
     } catch (_) {
       if (mounted) setState(() => error = 'پاسورډ بدل نه شو. لینک بیا وغواړه.');
     } finally {
@@ -470,10 +628,16 @@ class _SellerPasswordRecoveryScreenState
                       Text(error!, style: const TextStyle(color: Colors.red)),
                     ],
                     const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: busy ? null : savePassword,
-                      child: Text(busy ? 'لږ صبر وکړه...' : 'پاسورډ بدل کړه'),
-                    ),
+                    if (passwordUpdated)
+                      FilledButton(
+                        onPressed: busy ? null : returnToLogin,
+                        child: Text(busy ? 'لږ صبر وکړه...' : 'Login ته ستانه شه'),
+                      )
+                    else
+                      FilledButton(
+                        onPressed: busy ? null : savePassword,
+                        child: Text(busy ? 'لږ صبر وکړه...' : 'پاسورډ بدل کړه'),
+                      ),
                   ],
                 ),
               ),
@@ -650,7 +814,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
       if (!mounted) return;
       setState(() {
         busyShopId = null;
-        error = e.message;
+        error = authErrorMessage(e.message);
       });
     } catch (e) {
       if (!mounted) return;
@@ -686,7 +850,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
           ),
           IconButton(
             tooltip: 'له حسابه ووځه',
-            onPressed: () => supabase.auth.signOut(),
+            onPressed: () => signOutWithFeedback(context),
             icon: const Icon(Icons.logout),
           ),
         ],
@@ -991,7 +1155,7 @@ class PendingShopScreen extends StatelessWidget {
                 child: const Text('بیا وګوره'),
               ),
               TextButton(
-                onPressed: () => supabase.auth.signOut(),
+                onPressed: () => signOutWithFeedback(context),
                 child: const Text('له حسابه ووځه'),
               ),
             ],
@@ -1029,7 +1193,7 @@ class SuspendedShopScreen extends StatelessWidget {
               OutlinedButton(
                   onPressed: onRefresh, child: const Text('بیا وګوره')),
               TextButton(
-                onPressed: () => supabase.auth.signOut(),
+                onPressed: () => signOutWithFeedback(context),
                 child: const Text('Logout'),
               ),
             ],
@@ -2750,7 +2914,7 @@ class SellerProfileScreen extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           OutlinedButton.icon(
-            onPressed: () => supabase.auth.signOut(),
+            onPressed: () => signOutWithFeedback(context),
             icon: const Icon(Icons.logout),
             label: const Text('له حسابه ووځه'),
           ),
@@ -2805,7 +2969,7 @@ class ErrorScreen extends StatelessWidget {
               const SizedBox(height: 16),
               FilledButton(onPressed: onRetry, child: const Text('بیا هڅه وکړه')),
               TextButton(
-                onPressed: () => supabase.auth.signOut(),
+                onPressed: () => signOutWithFeedback(context),
                 child: const Text('Logout'),
               ),
             ],
