@@ -1,6 +1,3 @@
--- QAMVIO: activate Jalalabad city delivery and charge AFN 10 only for each kg
--- after the first kg, which is included in the base AFN 50 delivery fee.
-
 DO $migration$
 DECLARE
   v_definition text;
@@ -12,7 +9,7 @@ BEGIN
   );
 
   IF position(v_new in v_definition) > 0 THEN
-    NULL; -- The live database may already contain this change.
+    NULL;
   ELSIF length(v_definition) - length(replace(v_definition, v_old, '')) = length(v_old) THEN
     EXECUTE replace(v_definition, v_old, v_new);
   ELSE
