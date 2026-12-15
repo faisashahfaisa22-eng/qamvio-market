@@ -37,6 +37,35 @@ jobs:
           manifest.write_text(text)
           PY
 
+      - name: Configure Supabase email verification deep link
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          scheme = 'android:scheme="com.qamvio.qamvio_market"'
+          if scheme not in text:
+              start = text.find('android:name=".MainActivity"')
+              if start < 0:
+                  raise SystemExit("MainActivity not found in AndroidManifest.xml")
+              activity_start = text.rfind("<activity", 0, start)
+              activity_end = text.find("</activity>", start)
+              if activity_start < 0 or activity_end < 0:
+                  raise SystemExit("Could not locate MainActivity block")
+              deep_link = """
+                      <!-- Supabase email verification deep link -->
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="com.qamvio.qamvio_market" android:host="login-callback" />
+                      </intent-filter>
+              """
+              text = text[:activity_end] + deep_link + text[activity_end:]
+              manifest.write_text(text)
+          PY
+
       - name: Add a project-specific smoke test
         run: |
           mkdir -p test
