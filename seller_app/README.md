@@ -8,7 +8,8 @@ Standalone Flutter Android app for QAMVIO marketplace sellers.
 - Seller-role request through the existing `qm_request_seller_role()` RPC
 - Shop application and pending/approved/suspended states
 - Seller overview dashboard
-- Seller order list and permitted status transitions
+- Seller order list with status filters (new, accepted, preparing, ready, in delivery, delivered and cancelled) and permitted status transitions
+- Seller sees the buyer's name on each order, never the buyer's phone number
 - Product creation, editing, listing visibility, soft deletion, image upload and stock adjustments
 - Seller wallet balance, reserved balance, transaction history and payout requests
 - Seller notifications with read/unread state
