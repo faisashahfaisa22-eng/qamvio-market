@@ -113,12 +113,16 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
       setState(() => error = 'مهرباني وکړئ صحیح ایمیل ولیکئ.');
       return;
     }
+    if (secret.isEmpty) {
+      setState(() => error = 'مهرباني وکړئ پاسورډ ولیکئ.');
+      return;
+    }
     final strongPassword = secret.length >= 8 &&
         RegExp(r'[a-z]').hasMatch(secret) &&
         RegExp(r'[A-Z]').hasMatch(secret) &&
         RegExp(r'[0-9]').hasMatch(secret) &&
         RegExp(r'[^A-Za-z0-9]').hasMatch(secret);
-    if (!strongPassword) {
+    if (isRegister && !strongPassword) {
       setState(() => error =
           'قوي پاسورډ وکاروئ: لږ تر لږه ۸ توري، یو غټ حرف، یو کوچنی حرف، یوه شمېره او یو نښه لکه @ یا #.');
       return;
