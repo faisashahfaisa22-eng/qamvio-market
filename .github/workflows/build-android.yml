@@ -44,7 +44,7 @@ jobs:
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text()
-          scheme = 'android:scheme="com.qamvio.qamvio_market"'
+          scheme = 'android:scheme="com.qamvio.qamvio-market"'
           if scheme not in text:
               start = text.find('android:name=".MainActivity"')
               if start < 0:
@@ -59,7 +59,7 @@ jobs:
                           <action android:name="android.intent.action.VIEW" />
                           <category android:name="android.intent.category.DEFAULT" />
                           <category android:name="android.intent.category.BROWSABLE" />
-                          <data android:scheme="com.qamvio.qamvio_market" android:host="login-callback" />
+                          <data android:scheme="com.qamvio.qamvio-market" android:host="login-callback" />
                       </intent-filter>
               """
               text = text[:activity_end] + deep_link + text[activity_end:]
