@@ -1,3 +1,4 @@
+
 CREATE OR REPLACE FUNCTION qamvio_private.admin_assign_delivery(
   p_order_id uuid,
   p_rider_id uuid
