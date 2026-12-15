@@ -13,7 +13,8 @@ class AppConfig {
   );
 
   // Supabase email confirmation deep link for the Android app.
-  static const authRedirectUrl = 'com.qamvio.qamvio_market://login-callback';
+  // URI schemes cannot contain underscores, so use a hyphenated scheme.
+  static const authRedirectUrl = 'com.qamvio.qamvio-market://login-callback';
 
   static const defaultCountryCode = '+93';
   static const currencyCode = 'AFN';
