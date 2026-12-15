@@ -828,7 +828,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-            'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_address_label,delivery_province,delivery_district,delivery_street,payment_method,payment_status,note,order_items(product_name,qty,unit_price,line_total)')
+            'id,order_no,buyer_name,status,total,subtotal,delivery_fee,placed_at,delivery_address_label,delivery_province,delivery_district,delivery_street,payment_method,payment_status,note,order_items(product_name,qty,unit_price,line_total)')
         .eq('shop_id', widget.shop['id'].toString())
         .order('placed_at', ascending: false)
         .limit(100);
@@ -929,6 +929,15 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                             trailing: Text('${item['line_total']} AFN'),
                           )),
                       const Divider(),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'د پېرودونکي نوم: ${(order['buyer_name'] ?? 'مشتری').toString()}',
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       Align(
                         alignment: Alignment.centerRight,
                         child: Column(
