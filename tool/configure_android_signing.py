@@ -42,11 +42,11 @@ def _escape_property(value: str) -> str:
     )
 
 
-def _add_kotlin_signing(gradle_file: Path, source: str) -> str:
+def _add_kotlin_signing(source: str) -> str:
     if "keystoreProperties" in source or 'create("release")' in source:
         raise ValueError("Gradle file already appears to contain release signing configuration")
 
-    plugins = re.search(r"(?m)^plugins\\s*\\{", source)
+    plugins = re.search(r"(?m)^plugins\s*\{", source)
     if not plugins:
         raise ValueError("Could not find the generated Kotlin Gradle plugins block")
     plugins_open = source.find("{", plugins.start())
@@ -59,7 +59,7 @@ keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
 """
     source = source[: plugins_close + 1] + "\n" + loader + source[plugins_close + 1 :]
 
-    android_match = re.search(r"(?m)^android\\s*\\{", source)
+    android_match = re.search(r"(?m)^android\s*\{", source)
     if not android_match:
         raise ValueError("Could not find the generated Android Gradle block")
     android_open = source.find("{", android_match.start())
@@ -75,14 +75,14 @@ keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
 """
     source = source[: android_open + 1] + signing + source[android_open + 1 :]
 
-    release_match = re.search(r"(?m)^\\s*release\\s*\\{", source)
+    release_match = re.search(r"(?m)^\s*release\s*\{", source)
     if not release_match:
         raise ValueError("Could not find the release build type")
     release_open = source.find("{", release_match.start())
     release_close = _matching_brace(source, release_open)
     block = source[release_open + 1 : release_close]
     debug_line = re.search(
-        r"(?m)^\\s*signingConfig\\s*=\\s*signingConfigs\\.getByName\\(\\"debug\\"\\)\\s*$",
+        r'(?m)^\s*signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)\s*$',
         block,
     )
     if debug_line:
@@ -93,11 +93,11 @@ keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
     return source
 
 
-def _add_groovy_signing(gradle_file: Path, source: str) -> str:
-    if "keystoreProperties" in source or re.search(r"signingConfigs\\s*\\{\\s*release", source):
+def _add_groovy_signing(source: str) -> str:
+    if "keystoreProperties" in source or re.search(r"signingConfigs\s*\{\s*release", source):
         raise ValueError("Gradle file already appears to contain release signing configuration")
 
-    plugins = re.search(r"(?m)^plugins\\s*\\{", source)
+    plugins = re.search(r"(?m)^plugins\s*\{", source)
     if not plugins:
         raise ValueError("Could not find the generated Groovy Gradle plugins block")
     plugins_open = source.find("{", plugins.start())
@@ -110,7 +110,7 @@ keystoreProperties.load(new java.io.FileInputStream(keystorePropertiesFile))
 """
     source = source[: plugins_close + 1] + "\n" + loader + source[plugins_close + 1 :]
 
-    android_match = re.search(r"(?m)^android\\s*\\{", source)
+    android_match = re.search(r"(?m)^android\s*\{", source)
     if not android_match:
         raise ValueError("Could not find the generated Android Gradle block")
     android_open = source.find("{", android_match.start())
@@ -126,13 +126,13 @@ keystoreProperties.load(new java.io.FileInputStream(keystorePropertiesFile))
 """
     source = source[: android_open + 1] + signing + source[android_open + 1 :]
 
-    release_match = re.search(r"(?m)^\\s*release\\s*\\{", source)
+    release_match = re.search(r"(?m)^\s*release\s*\{", source)
     if not release_match:
         raise ValueError("Could not find the release build type")
     release_open = source.find("{", release_match.start())
     release_close = _matching_brace(source, release_open)
     block = source[release_open + 1 : release_close]
-    debug_line = re.search(r"(?m)^\\s*signingConfig\\s+signingConfigs\\.debug\\s*$", block)
+    debug_line = re.search(r"(?m)^\s*signingConfig\s+signingConfigs\.debug\s*$", block)
     if debug_line:
         block = block[: debug_line.start()] + "            signingConfig signingConfigs.release" + block[debug_line.end() :]
     elif "signingConfig signingConfigs.release" not in block:
@@ -172,22 +172,20 @@ def configure_android_signing(android_dir: Path, environ: Mapping[str, str] = os
     )
     properties_path.chmod(0o600)
 
-    gradle_file = app_dir / "build.gradle.kts"
-    if gradle_file.exists():
-        gradle_file.write_text(
-            _add_kotlin_signing(gradle_file, gradle_file.read_text(encoding="utf-8")),
+    kotlin_gradle = app_dir / "build.gradle.kts"
+    groovy_gradle = app_dir / "build.gradle"
+    if kotlin_gradle.exists():
+        kotlin_gradle.write_text(
+            _add_kotlin_signing(kotlin_gradle.read_text(encoding="utf-8")),
             encoding="utf-8",
         )
         return
-
-    gradle_file = app_dir / "build.gradle"
-    if gradle_file.exists():
-        gradle_file.write_text(
-            _add_groovy_signing(gradle_file, gradle_file.read_text(encoding="utf-8")),
+    if groovy_gradle.exists():
+        groovy_gradle.write_text(
+            _add_groovy_signing(groovy_gradle.read_text(encoding="utf-8")),
             encoding="utf-8",
         )
         return
-
     raise FileNotFoundError("Generated Android app Gradle file was not found")
 
 
