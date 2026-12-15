@@ -24,7 +24,7 @@ Both apps use the existing QAMVIO Supabase project. The Seller app uses the exis
 
 ## Buyer checkout prerequisite
 
-The Buyer app now has a checkout and order-history flow. The current database has no delivery-zone records yet, so checkout safely remains unavailable until an administrator configures active zones with province, district, base fee, per-kg fee, free-delivery threshold and minimum order amount. The order RPC calculates the final fee and validates the zone server-side.
+The Buyer app now has a checkout, order-history, cancellation and order-status notification flow. The current database has no delivery-zone records yet, so checkout safely remains unavailable until an administrator configures active zones with province, district, base fee, per-kg fee, free-delivery threshold and minimum order amount. The order RPC calculates the final fee and validates the zone server-side.
 
 ## Android builds
 
