@@ -1809,7 +1809,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                           ),
                           title: Text('${p['amount']} AFN • ${p['method']}'),
                           subtitle: Text(
-                              '${payoutStatus(p['status'].toString())} • ${p['requested_at']}'),
+                              '${payoutStatus(p['status'].toString())} • ${p['requested_at']}${p['note'] == null ? '' : '\n${p['note']}'}'),
                           isThreeLine: p['note'] != null,
                         ),
                       )),
@@ -2143,7 +2143,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
                               read ? FontWeight.normal : FontWeight.bold),
                     ),
                     subtitle: Text(
-                        '${item['body']}\\n${item['created_at']}'),
+                        '${item['body']}\n${item['created_at']}'),
                     isThreeLine: true,
                     trailing: read
                         ? null
