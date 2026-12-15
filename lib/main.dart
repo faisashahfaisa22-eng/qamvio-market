@@ -295,7 +295,13 @@ class _MarketShellState extends State<MarketShell> {
   @override
   Widget build(BuildContext context) {
     final count = context.watch<CartStore>().count;
-    final pages = const [HomeScreen(), CategoriesScreen(), CartScreen(), ProfileScreen()];
+    final pages = const [
+      HomeScreen(),
+      CategoriesScreen(),
+      CartScreen(),
+      BuyerOrdersScreen(),
+      ProfileScreen(),
+    ];
     return Scaffold(
       body: IndexedStack(index: index, children: pages),
       bottomNavigationBar: NavigationBar(
@@ -307,6 +313,7 @@ class _MarketShellState extends State<MarketShell> {
           NavigationDestination(
             icon: Badge(isLabelVisible: count > 0, label: Text('$count'),
               child: const Icon(Icons.shopping_cart_outlined)), label: 'ټوکرۍ'),
+          const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'فرمایشونه'),
           const NavigationDestination(icon: Icon(Icons.person_outline), label: 'حساب'),
         ],
       ),
@@ -327,7 +334,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<List<Map<String, dynamic>>> loadProducts() async {
     final rows = await supabase.from('products')
-      .select('id,shop_id,category_id,name,description,unit,price,stock_qty,is_listed,updated_at,deleted_at,product_images(url)')
+      .select('id,shop_id,category_id,name,description,unit,price,stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url)')
       .eq('is_listed', true).order('updated_at', ascending: false).limit(60);
     return List<Map<String, dynamic>>.from(rows)
       .where((p) => p['deleted_at'] == null).toList();
@@ -489,11 +496,485 @@ class CartScreen extends StatelessWidget {
         SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
           Text('ټولټال: ${cart.total} AFN', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          const Text('Checkout او د پتې ثبتول په راتلونکي پړاو کې وصلېږي.'),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const CheckoutScreen()),
+              ),
+              icon: const Icon(Icons.lock_outline),
+              label: const Text('Checkout / فرمایش ثبت کړه'),
+            ),
+          ),
         ]))),
       ]);
     }),
   );
+}
+
+class CheckoutScreen extends StatefulWidget {
+  const CheckoutScreen({super.key});
+
+  @override
+  State<CheckoutScreen> createState() => _CheckoutScreenState();
+}
+
+class _CheckoutScreenState extends State<CheckoutScreen> {
+  final formKey = GlobalKey<FormState>();
+  final label = TextEditingController(text: 'کور');
+  final street = TextEditingController();
+  final note = TextEditingController();
+  late Future<List<Map<String, dynamic>>> zonesFuture;
+  String? selectedZoneId;
+  bool busy = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    zonesFuture = loadZones();
+  }
+
+  Future<List<Map<String, dynamic>>> loadZones() async {
+    final rows = await supabase
+        .from('delivery_zones')
+        .select('id,name,province,district,base_fee,per_kg_fee,free_above,min_order')
+        .eq('is_active', true)
+        .order('province')
+        .order('district');
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Map<String, dynamic>? findZone(List<Map<String, dynamic>> zones) {
+    for (final zone in zones) {
+      if (zone['id'].toString() == selectedZoneId) return zone;
+    }
+    return null;
+  }
+
+  int estimatedDeliveryFee(Map<String, dynamic> zone, CartStore cart) {
+    final freeAbove = (zone['free_above'] as num?)?.toInt();
+    if (freeAbove != null && cart.total >= freeAbove) return 0;
+    final weight = cart.items.fold<double>(
+      0,
+      (sum, item) =>
+          sum + ((item['weight_kg'] as num?)?.toDouble() ?? 0) *
+              ((item['qty'] as num?)?.toDouble() ?? 0),
+    );
+    final base = (zone['base_fee'] as num?)?.toInt() ?? 0;
+    final perKg = (zone['per_kg_fee'] as num?)?.toInt() ?? 0;
+    return base + perKg * weight.ceil();
+  }
+
+  Future<void> placeOrder(List<Map<String, dynamic>> zones) async {
+    final cart = context.read<CartStore>();
+    if (cart.items.isEmpty) {
+      setState(() => error = 'ټوکرۍ تشه ده.');
+      return;
+    }
+    if (!formKey.currentState!.validate()) return;
+    final zone = findZone(zones);
+    if (zone == null) {
+      setState(() => error = 'د تحویلۍ ساحه انتخاب کړه.');
+      return;
+    }
+    final minimum = (zone['min_order'] as num?)?.toInt() ?? 0;
+    if (cart.total < minimum) {
+      setState(() => error = 'د دې ساحې لږ تر لږه فرمایش $minimum AFN دی.');
+      return;
+    }
+
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final user = supabase.auth.currentUser;
+      if (user == null) throw Exception('Login required');
+      final address = await supabase
+          .from('addresses')
+          .insert({
+            'user_id': user.id,
+            'label': label.text.trim().isEmpty ? null : label.text.trim(),
+            'province': zone['province'],
+            'district': zone['district'],
+            'street': street.text.trim(),
+            'zone_id': zone['id'],
+          })
+          .select('id')
+          .single();
+
+      final result = await supabase.rpc('qm_place_order', params: {
+        'p_shop_id': cart.items.first['shop_id'].toString(),
+        'p_address_id': address['id'].toString(),
+        'p_items': cart.items
+            .map((item) => {
+                  'product_id': item['id'].toString(),
+                  'qty': item['qty'],
+                })
+            .toList(),
+        'p_note': note.text.trim().isEmpty ? null : note.text.trim(),
+      });
+      final rows = List<Map<String, dynamic>>.from(result as List);
+      if (rows.isEmpty) throw Exception('Order confirmation was not returned.');
+      final order = rows.first;
+      cart.clear();
+
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.check_circle_outline,
+              color: Color(0xFF176B52), size: 52),
+          title: const Text('فرمایش ثبت شو!'),
+          content: Text(
+            'Order No: ${order['order_no']}\\nټولټال: ${order['total']} AFN\\nPayment: Cash on Delivery',
+            textAlign: TextAlign.center,
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('ښه ده'),
+            ),
+          ],
+        ),
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    label.dispose();
+    street.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = context.watch<CartStore>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Checkout')),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: zonesFuture,
+        builder: (context, state) {
+          if (state.hasError) {
+            return Center(child: Text('Delivery zones لوډ نه شول: ${state.error}'));
+          }
+          if (!state.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final zones = state.data!;
+          if (zones.isEmpty) {
+            return ListView(
+              padding: const EdgeInsets.all(24),
+              children: const [
+                Icon(Icons.local_shipping_outlined,
+                    size: 64, color: Colors.orange),
+                SizedBox(height: 16),
+                Text(
+                  'د تحویلۍ ساحې لا نه دي فعالې شوې.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+                SizedBox(height: 10),
+                Text(
+                  'Admin باید لومړی د ولایتونو او ولسوالیو Delivery Zones، فیس او Minimum Order ثبت کړي. تر هغې فرمایش نه شي ثبتېدای.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            );
+          }
+          final zone = findZone(zones);
+          final minOrder = (zone?['min_order'] as num?)?.toInt() ?? 0;
+          final deliveryFee =
+              zone == null ? null : estimatedDeliveryFee(zone, cart);
+          return Form(
+            key: formKey,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('د تحویلۍ معلومات',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: selectedZoneId,
+                  decoration: const InputDecoration(labelText: 'ولایت / ولسوالي'),
+                  items: zones.map((z) => DropdownMenuItem<String>(
+                    value: z['id'].toString(),
+                    child: Text('${z['province']} — ${z['district']}'),
+                  )).toList(),
+                  onChanged: (value) => setState(() {
+                    selectedZoneId = value;
+                    error = null;
+                  }),
+                  validator: (v) => v == null ? 'Delivery Zone انتخاب کړه.' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: label,
+                  decoration: const InputDecoration(labelText: 'د پتې نوم (اختیاري)'),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: street,
+                  minLines: 2,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'بشپړه پته / کوڅه / کور نمبر',
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'بشپړه پته ولیکه.'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: note,
+                  minLines: 2,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'د فرمایش یادونه (اختیاري)',
+                  ),
+                ),
+                if (zone != null) ...[
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Delivery: ${zone['name']}',
+                              style: const TextStyle(fontWeight: FontWeight.bold)),
+                          Text('Minimum Order: $minOrder AFN'),
+                          Text('اټکلي Delivery Fee: $deliveryFee AFN'),
+                          Text('Subtotal: ${cart.total} AFN'),
+                          Text('ټولټال: ${cart.total + (deliveryFee ?? 0)} AFN'),
+                          const SizedBox(height: 4),
+                          const Text('وروستی فیس به Backend د فرمایش پر مهال حسابوي.',
+                              style: TextStyle(fontSize: 11, color: Colors.black54)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const ListTile(
+                  leading: Icon(Icons.payments_outlined),
+                  title: Text('Payment Method'),
+                  subtitle: Text('Cash on Delivery (COD)'),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: const TextStyle(color: Colors.red)),
+                ],
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: busy || zone == null
+                        ? null
+                        : () => placeOrder(zones),
+                    child: Text(busy ? 'فرمایش ثبتېږي...' : 'فرمایش تایید کړه'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class BuyerOrdersScreen extends StatefulWidget {
+  const BuyerOrdersScreen({super.key});
+
+  @override
+  State<BuyerOrdersScreen> createState() => _BuyerOrdersScreenState();
+}
+
+class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
+  late Future<List<Map<String, dynamic>>> orders;
+
+  @override
+  void initState() {
+    super.initState();
+    orders = loadOrders();
+  }
+
+  Future<List<Map<String, dynamic>>> loadOrders() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) return [];
+    final rows = await supabase
+        .from('orders')
+        .select(
+          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,order_items(product_name,qty,unit_price,line_total)',
+        )
+        .eq('buyer_id', user.id)
+        .order('placed_at', ascending: false)
+        .limit(50);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  void refreshOrders() {
+    setState(() => orders = loadOrders());
+  }
+
+  String statusLabel(String status) => switch (status) {
+    'placed' => 'نوی فرمایش',
+    'accepted' => 'منل شوی',
+    'preparing' => 'چمتو کېږي',
+    'ready' => 'د لېږلو لپاره تیار',
+    'out_for_delivery' => 'په لاره کې',
+    'delivered' => 'تحویل شوی',
+    'cancelled' => 'لغوه شوی',
+    'refunded' => 'Refund شوی',
+    _ => status,
+  };
+
+  Future<void> cancelOrder(Map<String, dynamic> order) async {
+    final controller = TextEditingController();
+    String? validation;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('فرمایش لغوه کول'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('د لغوه کولو دلیل ولیکه.'),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controller,
+                minLines: 2,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: 'د لغوه کولو دلیل',
+                  errorText: validation,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('بېرته'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (controller.text.trim().isEmpty) {
+                  setDialogState(() => validation = 'دلیل ضروري دی.');
+                  return;
+                }
+                Navigator.pop(dialogContext, controller.text.trim());
+              },
+              child: const Text('لغوه یې کړه'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (reason == null) return;
+    try {
+      await supabase.rpc('qm_buyer_cancel_order', params: {
+        'p_order_id': order['id'].toString(),
+        'p_reason': reason,
+      });
+      if (mounted) {
+        refreshOrders();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('فرمایش لغوه شو او Stock بېرته خلاص شو.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('فرمایش لغوه نه شو: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('زما فرمایشونه')),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: orders,
+        builder: (context, state) {
+          if (state.hasError) {
+            return Center(child: Text('فرمایشونه لوډ نه شول: ${state.error}'));
+          }
+          if (!state.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final rows = state.data!;
+          if (rows.isEmpty) {
+            return const Center(child: Text('تر اوسه دې فرمایش نه دی ثبت کړی.'));
+          }
+          return RefreshIndicator(
+            onRefresh: () async => refreshOrders(),
+            child: ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final order = rows[index];
+                final status = order['status'].toString();
+                final items = List<Map<String, dynamic>>.from(
+                  (order['order_items'] as List?) ?? [],
+                );
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: ExpansionTile(
+                    title: Text('Order ${order['order_no']}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      '${statusLabel(status)} • ${order['total']} AFN',
+                    ),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    children: [
+                      ...items.map((item) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(item['product_name'].toString()),
+                        subtitle: Text('${item['qty']} × ${item['unit_price']} AFN'),
+                        trailing: Text('${item['line_total']} AFN'),
+                      )),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'پته: ${order['delivery_province']}، ${order['delivery_district']}، ${order['delivery_street']}',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (status == 'placed' || status == 'accepted')
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => cancelOrder(order),
+                            icon: const Icon(Icons.cancel_outlined),
+                            label: const Text('فرمایش لغوه کړه'),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 class ProfileScreen extends StatelessWidget {
