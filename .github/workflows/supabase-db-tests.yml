@@ -30,13 +30,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Supabase CLI
+        id: setup_supabase_cli
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.6.0
 
       - name: Initialize local Supabase config
         run: |
-          if [ ! -f supabase/config.toml ]; then
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then
             supabase init
           fi
 
@@ -47,5 +48,5 @@ jobs:
         run: supabase test db
 
       - name: Stop local Supabase
-        if: always()
+        if: always() && steps.setup_supabase_cli.outcome == 'success'
         run: supabase stop
