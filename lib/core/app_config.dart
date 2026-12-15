@@ -16,6 +16,9 @@ class AppConfig {
   // URI schemes cannot contain underscores, so use a hyphenated scheme.
   static const authRedirectUrl = 'com.qamvio.qamvio-market://login-callback';
 
+  static String get supabaseSessionStorageKey =>
+      'sb-${Uri.parse(supabaseUrl).host.split('.').first}-auth-token';
+
   static const defaultCountryCode = '+93';
   static const currencyCode = 'AFN';
 }
