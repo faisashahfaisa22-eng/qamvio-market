@@ -1,20 +1,50 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
+import 'core/auth_error_message.dart';
+import 'core/secure_auth_storage.dart';
 import 'core/password_policy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(
-    url: AppConfig.supabaseUrl,
-    anonKey: AppConfig.supabasePublishableKey,
-  );
-  runApp(const QamvioSellerApp());
+  try {
+    await Supabase.initialize(
+      url: AppConfig.supabaseUrl,
+      anonKey: AppConfig.supabasePublishableKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureAuthStorage(),
+      ),
+    );
+    runApp(const QamvioSellerApp());
+  } catch (_) {
+    runApp(const SupabaseStartupErrorApp());
+  }
 }
 
 final supabase = Supabase.instance.client;
+
+class SupabaseStartupErrorApp extends StatelessWidget {
+  const SupabaseStartupErrorApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'QAMVIO SELLER له سرور سره وصل نه شو. انټرنېټ وګوره او اپلیکیشن بیا خلاص کړه.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      );
+}
 const brandGreen = Color(0xFF087A50);
 const pageBackground = Color(0xFFF5F8F6);
 
