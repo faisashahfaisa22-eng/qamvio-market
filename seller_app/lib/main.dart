@@ -817,6 +817,7 @@ class SellerOrdersScreen extends StatefulWidget {
 
 class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   late Future<List<Map<String, dynamic>>> orders;
+  String statusFilter = 'all';
 
   @override
   void initState() {
@@ -882,6 +883,17 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
         _ => '',
       };
 
+  Widget orderFilterChip(String value, String label) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: statusFilter == value,
+        onSelected: (_) => setState(() => statusFilter = value),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -899,13 +911,42 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
           if (rows.isEmpty) {
             return const Center(child: Text('تر اوسه فرمایش نشته.'));
           }
+          final visibleRows = statusFilter == 'all'
+              ? rows
+              : rows.where((order) => order['status'] == statusFilter).toList();
           return RefreshIndicator(
             onRefresh: () async => setState(() => orders = loadOrders()),
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
-              itemCount: rows.length,
+              itemCount: visibleRows.length + 1 + (visibleRows.isEmpty ? 1 : 0),
               itemBuilder: (context, index) {
-                final order = rows[index];
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          orderFilterChip('all', 'ټول'),
+                          orderFilterChip('placed', 'نوي'),
+                          orderFilterChip('accepted', 'منل شوي'),
+                          orderFilterChip('preparing', 'چمتو کېږي'),
+                          orderFilterChip('ready', 'تیار'),
+                          orderFilterChip('out_for_delivery', 'په لاره'),
+                          orderFilterChip('delivered', 'تحویل شوي'),
+                          orderFilterChip('cancelled', 'لغوه شوي'),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                if (visibleRows.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.all(28),
+                    child: Center(child: Text('په دې حالت کې فرمایش نشته.')),
+                  );
+                }
+                final order = visibleRows[index - 1];
                 final status = order['status'].toString();
                 final items = List<Map<String, dynamic>>.from(
                     (order['order_items'] as List?) ?? []);
