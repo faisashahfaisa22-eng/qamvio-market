@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
 import 'core/delivery_pricing.dart';
+import 'core/password_policy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -118,11 +119,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
       setState(() => error = 'مهرباني وکړئ پاسورډ ولیکئ.');
       return;
     }
-    final strongPassword = secret.length >= 8 &&
-        RegExp(r'[a-z]').hasMatch(secret) &&
-        RegExp(r'[A-Z]').hasMatch(secret) &&
-        RegExp(r'[0-9]').hasMatch(secret) &&
-        RegExp(r'[^A-Za-z0-9]').hasMatch(secret);
+    final strongPassword = PasswordPolicy.isStrong(secret);
     if (isRegister && !strongPassword) {
       setState(() => error =
           'قوي پاسورډ وکاروئ: لږ تر لږه ۸ توري، یو غټ حرف، یو کوچنی حرف، یوه شمېره او یو نښه لکه @ یا #.');
