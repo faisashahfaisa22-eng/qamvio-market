@@ -37,6 +37,12 @@ The two apps use separate deep-link schemes so an email verification link opens 
 
 Both apps use the existing QAMVIO Supabase project. The Seller app uses the existing seller-role, shop, product, stock, order, wallet and payout RPCs. RLS policies remain enabled; the mobile-client grants are deliberately limited by role and, for product updates, by column.
 
+## Buyer order tracking
+
+- QAMVIO MARKET lists the buyer's own orders and supports filtering by status: new, accepted, preparing, ready, out for delivery, delivered, cancelled and refunded.
+- Buyers can cancel orders while the backend allows cancellation and must provide a reason.
+- Buyers can see order items, totals and delivery area details.
+
 ## Buyer checkout prerequisite
 
 The Buyer app has checkout, order history, cancellation and order-status notifications. An active Jalalabad City zone is configured in Supabase: Nangarhar / Jalalabad, AFN 50 base delivery (first kg included), AFN 10 for each additional kg, AFN 200 minimum order, and free delivery from AFN 2,000. The order RPC calculates the final fee server-side and validates the zone. Other districts are not enabled yet.
