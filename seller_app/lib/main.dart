@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
+import 'core/password_policy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -83,13 +84,7 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
   String? message;
   String? error;
 
-  bool isStrongPassword(String value) {
-    return value.length >= 8 &&
-        RegExp(r'[a-z]').hasMatch(value) &&
-        RegExp(r'[A-Z]').hasMatch(value) &&
-        RegExp(r'[0-9]').hasMatch(value) &&
-        RegExp(r'[^A-Za-z0-9]').hasMatch(value);
-  }
+  bool isStrongPassword(String value) => PasswordPolicy.isStrong(value);
 
   Future<void> submit() async {
     if (!formKey.currentState!.validate()) return;
