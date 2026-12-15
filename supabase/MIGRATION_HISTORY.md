@@ -6,13 +6,17 @@ Audit date: 2026-12-15 (UTC)
 
 The connected Supabase project's `supabase_migrations.schema_migrations` table
 is the source of truth for what has been recorded as applied. It contains 19
-migration versions. The exact SQL text for each migration is retained in its
-`statements[1]` entry.
+migration versions. The exact SQL text for each applied migration is retained
+in its `statements[1]` entry.
 
-All 19 applied migrations are present in `supabase/migrations/` with filenames
-matching their exact remote version and name. The first 18 repository files
-were reconciled byte-for-byte in the previous audit. The new rider-assignment
-migration was also compared byte-for-byte with its live ledger statement.
+All 19 remote migration versions are represented in the repository. Seventeen
+historical migration files and the new rider-assignment migration match their
+remote ledger statements byte-for-byte. The first migration's original remote
+SQL is preserved byte-for-byte in
+`supabase/archive/20261214055038_secure_rls_auto_enable_and_public_defaults.remote.sql`.
+Its active local-replay file has a documented conditional guard, described
+below, because the original remote baseline depended on a pre-existing event
+trigger function that is not created by the migration history.
 
 | Version (UTC) | Migration |
 | --- | --- |
@@ -55,8 +59,22 @@ migration was also compared byte-for-byte with its live ledger statement.
 - Migration `20261215182831` fixes rider assignment: the Admin RPC now checks
   that the target rider has an active user record and a `rider` role, rather
   than incorrectly checking whether the Admin caller has the rider role.
-- A seven-assertion pgTAP regression test for this authorization check is stored
-  at `supabase/tests/admin_assign_delivery_rider_role.sql`.
+- The original remote SQL for migration `20261214055038` unconditionally
+  revokes privileges from `public.rls_auto_enable()`. On the connected
+  production database, this function belongs to the pre-existing
+  `ensure_rls` DDL event trigger, but the function is not created by any
+  recorded migration. A clean local database therefore failed at migration 1.
+- The active local-replay migration now checks
+  `to_regprocedure('public.rls_auto_enable()')` before issuing the revoke.
+  On the existing remote database the migration is already applied and is not
+  replayed. On a fresh database the absent function is safely skipped. The
+  exact original remote statement remains archived for audit.
+- Migrations `20261214060710` and `20261214061058` explicitly enable RLS
+  on all 23 application tables, so clean local replay does not depend on the
+  remote-only event trigger for those tables.
+- pgTAP regression tests are stored in
+  `supabase/tests/admin_assign_delivery_rider_role.sql` and
+  `supabase/tests/security_baseline.sql`.
 
 ## Verification
 
@@ -73,9 +91,13 @@ migration was also compared byte-for-byte with its live ledger statement.
   Seller payout; and Admin dashboard access.
 - Two additional review-visibility checks passed: a visible review was readable
   by an anonymous visitor, and a hidden review was no longer publicly visible.
+- Seven pgTAP assertions for rider assignment and seven security-baseline
+  assertions passed against the connected database inside rolled-back
+  transactions.
 - All synthetic workflow records and temporary Auth verification changes were
   rolled back. No test data was retained in production.
-- The new migration source matches its live ledger statement byte-for-byte.
+- The new rider-assignment migration source and archived original migration
+  source match their respective live ledger statements byte-for-byte.
 
 ## Safety and deployment notes
 
