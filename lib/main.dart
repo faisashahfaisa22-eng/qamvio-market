@@ -574,7 +574,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
     final base = (zone['base_fee'] as num?)?.toInt() ?? 0;
     final perKg = (zone['per_kg_fee'] as num?)?.toInt() ?? 0;
-    return base + perKg * weight.ceil();
+    final roundedKg = weight.ceil();
+    final extraKg = roundedKg > 1 ? roundedKg - 1 : 0;
+    return base + perKg * extraKg;
   }
 
   Future<void> placeOrder(List<Map<String, dynamic>> zones) async {
@@ -765,6 +767,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               style: const TextStyle(fontWeight: FontWeight.bold)),
                           Text('Minimum Order: $minOrder AFN'),
                           Text('اټکلي Delivery Fee: $deliveryFee AFN'),
+                          const Text('لومړی کیلو د ۵۰ AFN په فیس کې شامل دی؛ هر اضافي کیلو ۱۰ AFN دی.',
+                              style: TextStyle(fontSize: 11, color: Colors.black54)),
                           Text('Subtotal: ${cart.total} AFN'),
                           Text('ټولټال: ${cart.total + (deliveryFee ?? 0)} AFN'),
                           const SizedBox(height: 4),
