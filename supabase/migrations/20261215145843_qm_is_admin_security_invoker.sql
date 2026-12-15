@@ -1,5 +1,3 @@
--- The exposed wrapper must run as the caller. The private helper performs
--- the narrowly scoped role lookup as its trusted owner and checks auth.uid().
 CREATE OR REPLACE FUNCTION public.qm_is_admin()
 RETURNS boolean
 LANGUAGE sql
