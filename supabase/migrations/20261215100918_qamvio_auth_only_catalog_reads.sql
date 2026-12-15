@@ -1,3 +1,4 @@
+
 -- QAMVIO MARKET and SELLER both require a verified signed-in account.
 -- Remove anonymous catalog access; authenticated reads remain protected by the
 -- existing owner/public-listing RLS policies.
