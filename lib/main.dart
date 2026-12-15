@@ -109,21 +109,125 @@ class QamvioApp extends StatelessWidget {
   );
 }
 
-class AuthGate extends StatelessWidget {
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<AuthState>(
-    stream: supabase.auth.onAuthStateChange,
-    builder: (context, snapshot) {
-      if (snapshot.data?.event == AuthChangeEvent.passwordRecovery) {
-        return const PasswordRecoveryScreen();
-      }
-      return supabase.auth.currentSession == null
-          ? const EmailAuthScreen()
-          : const MarketShell();
-    },
-  );
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  StreamSubscription<AuthState>? _authSubscription;
+  bool _passwordRecoveryActive = false;
+  bool _authStreamUnavailable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenToAuthChanges();
+  }
+
+  void _listenToAuthChanges() {
+    _authSubscription?.cancel();
+    _authSubscription = supabase.auth.onAuthStateChange.listen(
+      (state) {
+        if (!mounted) return;
+        setState(() {
+          _authStreamUnavailable = false;
+          if (state.event == AuthChangeEvent.passwordRecovery) {
+            _passwordRecoveryActive = true;
+          } else if (state.event == AuthChangeEvent.signedOut) {
+            _passwordRecoveryActive = false;
+          }
+        });
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!mounted) return;
+        if (supabase.auth.currentSession == null) {
+          setState(() => _authStreamUnavailable = true);
+        } else {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('د حساب اړیکه لنډمهاله ستونزه لري. انټرنېټ وګوره.'),
+            ),
+          );
+        }
+      },
+    );
+  }
+
+  void _continueToLogin() {
+    if (mounted) setState(() => _authStreamUnavailable = false);
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_passwordRecoveryActive) return const PasswordRecoveryScreen();
+    if (_authStreamUnavailable && supabase.auth.currentSession == null) {
+      return AuthConnectionErrorScreen(onContinue: _continueToLogin);
+    }
+    return supabase.auth.currentSession == null
+        ? const EmailAuthScreen()
+        : const MarketShell();
+  }
+}
+
+class AuthConnectionErrorScreen extends StatelessWidget {
+  const AuthConnectionErrorScreen({super.key, required this.onContinue});
+
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.cloud_off_outlined,
+                      size: 58, color: Colors.orange),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'د حساب له سرور سره اړیکه نشته.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'انټرنېټ وګوره. بیا Login ته لاړ شه او هڅه وکړه.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    onPressed: onContinue,
+                    child: const Text('Login ته دوام ورکړه'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+Future<void> signOutWithFeedback(BuildContext context) async {
+  try {
+    await supabase.auth.signOut();
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('له حسابه وتل بشپړ نه شول. بیا هڅه وکړه.')),
+      );
+    }
+  }
 }
 
 class EmailAuthScreen extends StatefulWidget {
