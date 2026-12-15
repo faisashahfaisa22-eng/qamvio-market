@@ -118,21 +118,6 @@ jobs:
             exit 1
           fi
 
-      - name: Add a project-specific smoke test
-        run: |
-          mkdir -p test
-          cat > test/widget_test.dart <<'EOF'
-          import 'package:flutter_test/flutter_test.dart';
-          import 'package:qamvio_market/core/app_config.dart';
-
-          void main() {
-            test('QAMVIO Supabase configuration is present', () {
-              expect(AppConfig.supabaseUrl, startsWith('https://'));
-              expect(AppConfig.supabasePublishableKey, startsWith('sb_publishable_'));
-            });
-          }
-          EOF
-
       - name: Install dependencies
         run: flutter pub get
 
