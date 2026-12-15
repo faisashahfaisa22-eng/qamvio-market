@@ -14,4 +14,6 @@ class AppConfig {
 
   static const authRedirectUrl =
       'com.qamvio.qamvio-seller://seller-login-callback';
+  static String get supabaseSessionStorageKey =>
+      'sb-${Uri.parse(supabaseUrl).host.split('.').first}-auth-token';
 }
