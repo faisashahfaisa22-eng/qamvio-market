@@ -1105,7 +1105,7 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
                             read ? FontWeight.normal : FontWeight.bold,
                       ),
                     ),
-                    subtitle: Text('${item['body']}\\n${item['created_at']}'),
+                    subtitle: Text('${item['body']}\n${item['created_at']}'),
                     isThreeLine: true,
                     trailing: read
                         ? null
