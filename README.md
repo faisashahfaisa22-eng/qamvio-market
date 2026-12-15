@@ -1,31 +1,43 @@
 # QAMVIO MARKET
 
-Flutter Android marketplace frontend connected to the existing QAMVIO Supabase project.
+Flutter Android marketplace buyer app for Afghanistan.
 
 ## Current app features
-- Pashto / RTL Material 3 layout
-- Phone OTP authentication (requires Supabase Phone Auth + SMS provider)
-- Buyer home screen
-- Live category and listed product reads
-- Local cart (single-shop cart, matching one-shop-per-order backend design)
-- Buyer profile and sign-out
+- Pashto-first RTL Material 3 interface
+- Email/password registration and login
+- Email confirmation and resend-verification flow
+- Password reset and recovery deep link
+- Supabase session persistence in Android encrypted storage
+- Automatic one-time migration of existing sessions from SharedPreferences
+- Auth stream error handling and safe sign-out feedback
+- Product and category browsing
+- Single-shop cart and Cash on Delivery checkout
+- Buyer order history, profile and notifications
 
-## Build on GitHub Actions
-Open **Actions → Build QAMVIO Android APK → Run workflow**.
-When the run completes, download the `qamvio-market-android-apk` artifact.
+## Supabase
+Both QAMVIO apps use the same existing Supabase project. The mobile apps use
+only the public publishable key; never put service-role keys, database
+passwords, SMS provider secrets or signing keystores in this repository.
+
+### Buyer auth redirect URL
+Add this exact URL to Supabase Authentication → URL Configuration → Redirect URLs:
+
+`com.qamvio.qamvio-market://login-callback`
+
+## Build
+Open **Actions → Build QAMVIO Android APK**. The workflow runs Flutter analyze,
+unit tests and a release APK build for pushes and pull requests affecting the
+buyer app. Download the `qamvio-market-android-apk` artifact after success.
 
 ## Local build
 ```bash
 flutter pub get
 flutter create --platforms=android --org com.qamvio --project-name qamvio_market .
+flutter analyze lib test
+flutter test
 flutter build apk --release
 ```
 
-## Security
-Only the Supabase publishable key is used by the client. Never put service_role keys,
-database passwords, SMS provider secrets, or signing keystores in this repository.
-
 ## Backend
-This app does not alter the Supabase database. It reads the existing public categories,
-products, product_images and users tables. Order placement, address selection, seller,
-rider and admin workflows are scheduled for the next integration phase.
+The buyer app connects to the existing marketplace schema and RPC functions.
+Database schema and production data are not changed by Flutter builds.
