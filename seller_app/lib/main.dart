@@ -259,7 +259,7 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
                           if (v == null || v.isEmpty) {
                             return 'پاسورډ ولیکه.';
                           }
-                          if (!isStrongPassword(v)) {
+                          if (registering && !isStrongPassword(v)) {
                             return '۸+ توري، غټ/کوچنی حرف، شمېره او نښه وکاروه.';
                           }
                           return null;
@@ -601,6 +601,8 @@ class _SellerShellState extends State<SellerShell> {
       SellerOverviewScreen(shop: widget.shop),
       SellerOrdersScreen(shop: widget.shop),
       SellerProductsScreen(shop: widget.shop),
+      SellerWalletScreen(shop: widget.shop),
+      SellerNotificationsScreen(),
       SellerProfileScreen(shop: widget.shop),
     ];
     return Scaffold(
@@ -615,6 +617,10 @@ class _SellerShellState extends State<SellerShell> {
               icon: Icon(Icons.receipt_long_outlined), label: 'فرمایشونه'),
           NavigationDestination(
               icon: Icon(Icons.inventory_2_outlined), label: 'محصولات'),
+          NavigationDestination(
+              icon: Icon(Icons.account_balance_wallet_outlined), label: 'والټ'),
+          NavigationDestination(
+              icon: Icon(Icons.notifications_none), label: 'خبرتیاوې'),
           NavigationDestination(
               icon: Icon(Icons.person_outline), label: 'حساب'),
         ],
@@ -975,7 +981,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
     final rows = await supabase
         .from('products')
         .select(
-            'id,name,description,unit,price,stock_qty,is_listed,deleted_at,product_images(url)')
+            'id,name,description,unit,price,stock_qty,weight_kg,is_listed,deleted_at,product_images(url)')
         .eq('shop_id', widget.shop['id'].toString())
         .order('updated_at', ascending: false)
         .limit(100);
@@ -984,14 +990,67 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
         .toList();
   }
 
+  void refreshProducts() {
+    setState(() => products = loadProducts());
+  }
+
   Future<void> addProduct() async {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => AddProductDialog(shopId: widget.shop['id'].toString()),
     );
-    if (saved == true && mounted) {
-      setState(() => products = loadProducts());
+    if (saved == true && mounted) refreshProducts();
+  }
+
+  Future<void> editProduct(Map<String, dynamic> product) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => EditProductDialog(
+        shopId: widget.shop['id'].toString(),
+        product: product,
+      ),
+    );
+    if (saved == true && mounted) refreshProducts();
+  }
+
+  Future<void> deleteProduct(Map<String, dynamic> product) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('محصول حذفول؟'),
+        content: Text('آیا غواړې «${product['name']}» له پلور څخه لرې کړې؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('نه'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('هو، حذف یې کړه'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await supabase.rpc('qm_seller_soft_delete_product', params: {
+        'p_product_id': product['id'].toString(),
+      });
+      if (mounted) {
+        refreshProducts();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('محصول له لېست څخه لرې شو.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('محصول حذف نه شو: $e')),
+        );
+      }
     }
   }
 
@@ -1029,7 +1088,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
         'p_note': 'Stock added from QAMVIO SELLER',
       });
       if (mounted) {
-        setState(() => products = loadProducts());
+        refreshProducts();
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Stock تازه شو.')));
       }
@@ -1066,7 +1125,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
             return const Center(child: Text('تر اوسه محصول نه دی ثبت شوی.'));
           }
           return RefreshIndicator(
-            onRefresh: () async => setState(() => products = loadProducts()),
+            onRefresh: () async => refreshProducts(),
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
               itemCount: rows.length,
@@ -1074,6 +1133,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                 final product = rows[index];
                 final images = (product['product_images'] as List?) ?? [];
                 final image = images.isNotEmpty ? images.first['url'] : null;
+                final listed = product['is_listed'] == true;
                 return Card(
                   child: ListTile(
                     leading: image == null
@@ -1089,12 +1149,36 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                                     const Icon(Icons.image_not_supported))),
                     title: Text(product['name'].toString()),
                     subtitle: Text(
-                        '${product['price']} AFN • Stock: ${product['stock_qty']} • ${product['unit']}'),
-                    trailing: IconButton(
-                      tooltip: 'Stock زیات کړه',
-                      onPressed: () => addStock(product),
-                      icon: const Icon(Icons.add_box_outlined,
-                          color: brandGreen),
+                        '${product['price']} AFN • Stock: ${product['stock_qty']} • ${product['unit']} • ${listed ? 'په بازار کې' : 'پټ شوی'}'),
+                    trailing: PopupMenuButton<String>(
+                      onSelected: (action) {
+                        if (action == 'edit') editProduct(product);
+                        if (action == 'stock') addStock(product);
+                        if (action == 'delete') deleteProduct(product);
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                            value: 'edit',
+                            child: ListTile(
+                              dense: true,
+                              leading: Icon(Icons.edit_outlined),
+                              title: Text('Edit محصول'),
+                            )),
+                        PopupMenuItem(
+                            value: 'stock',
+                            child: ListTile(
+                              dense: true,
+                              leading: Icon(Icons.add_box_outlined),
+                              title: Text('Stock زیات کړه'),
+                            )),
+                        PopupMenuItem(
+                            value: 'delete',
+                            child: ListTile(
+                              dense: true,
+                              leading: Icon(Icons.delete_outline, color: Colors.red),
+                              title: Text('حذفول'),
+                            )),
+                      ],
                     ),
                   ),
                 );
@@ -1103,6 +1187,169 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+class EditProductDialog extends StatefulWidget {
+  const EditProductDialog({
+    super.key,
+    required this.shopId,
+    required this.product,
+  });
+  final String shopId;
+  final Map<String, dynamic> product;
+
+  @override
+  State<EditProductDialog> createState() => _EditProductDialogState();
+}
+
+class _EditProductDialogState extends State<EditProductDialog> {
+  final formKey = GlobalKey<FormState>();
+  late final TextEditingController name;
+  late final TextEditingController description;
+  late final TextEditingController price;
+  late final TextEditingController weight;
+  late String unit;
+  late bool isListed;
+  bool busy = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    name = TextEditingController(text: widget.product['name']?.toString() ?? '');
+    description = TextEditingController(
+        text: widget.product['description']?.toString() ?? '');
+    price = TextEditingController(
+        text: widget.product['price']?.toString() ?? '');
+    weight = TextEditingController(
+        text: widget.product['weight_kg']?.toString() ?? '0');
+    unit = widget.product['unit']?.toString() ?? 'piece';
+    isListed = widget.product['is_listed'] == true;
+  }
+
+  Future<void> save() async {
+    if (!formKey.currentState!.validate()) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await supabase.from('products').update({
+        'name': name.text.trim(),
+        'description': description.text.trim(),
+        'price': int.parse(price.text.trim()),
+        'unit': unit,
+        'weight_kg': double.parse(weight.text.trim()),
+        'is_listed': isListed,
+      }).eq('id', widget.product['id'].toString())
+        .eq('shop_id', widget.shopId);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    description.dispose();
+    price.dispose();
+    weight.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('محصول Edit کړه'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'د محصول نوم'),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'د محصول نوم ولیکه.'
+                      : null,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: description,
+                  minLines: 2,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'تشریح'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: price,
+                  keyboardType: TextInputType.number,
+                  textDirection: TextDirection.ltr,
+                  decoration: const InputDecoration(labelText: 'بیه (AFN)'),
+                  validator: (v) {
+                    final value = int.tryParse((v ?? '').trim());
+                    return value == null || value < 0
+                        ? 'سمه بیه ولیکه.'
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: unit,
+                  decoration: const InputDecoration(labelText: 'واحد'),
+                  items: const [
+                    DropdownMenuItem(value: 'piece', child: Text('Piece')),
+                    DropdownMenuItem(value: 'carton', child: Text('Carton')),
+                    DropdownMenuItem(value: 'kg', child: Text('KG')),
+                  ],
+                  onChanged: (v) => setState(() => unit = v ?? 'piece'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: weight,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  textDirection: TextDirection.ltr,
+                  decoration:
+                      const InputDecoration(labelText: 'وزن (KG)'),
+                  validator: (v) {
+                    final value = double.tryParse((v ?? '').trim());
+                    return value == null || value < 0
+                        ? 'سم وزن ولیکه.'
+                        : null;
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: isListed,
+                  onChanged: (v) => setState(() => isListed = v),
+                  title: const Text('په QAMVIO MARKET کې ښکاره کول'),
+                ),
+                if (error != null)
+                  Text(error!, style: const TextStyle(color: Colors.red)),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: busy ? null : () => Navigator.pop(context, false),
+          child: const Text('لغوه'),
+        ),
+        FilledButton(
+          onPressed: busy ? null : save,
+          child: Text(busy ? 'ثبتېږي...' : 'بدلونونه Save کړه'),
+        ),
+      ],
     );
   }
 }
@@ -1369,6 +1616,546 @@ class _AddProductDialogState extends State<AddProductDialog> {
           child: Text(busy ? 'ثبتېږي...' : 'محصول ثبت کړه'),
         ),
       ],
+    );
+  }
+}
+
+class SellerWalletScreen extends StatefulWidget {
+  const SellerWalletScreen({super.key, required this.shop});
+  final Map<String, dynamic> shop;
+
+  @override
+  State<SellerWalletScreen> createState() => _SellerWalletScreenState();
+}
+
+class _SellerWalletScreenState extends State<SellerWalletScreen> {
+  late Future<WalletSnapshot> snapshot;
+
+  @override
+  void initState() {
+    super.initState();
+    snapshot = loadWallet();
+  }
+
+  Future<WalletSnapshot> loadWallet() async {
+    final shopId = widget.shop['id'].toString();
+    final balanceRow = await supabase
+        .from('shop_wallet_balances')
+        .select('balance')
+        .eq('shop_id', shopId)
+        .maybeSingle();
+    final payoutRows = await supabase
+        .from('payouts')
+        .select('id,amount,method,status,requested_at,paid_at,note')
+        .eq('shop_id', shopId)
+        .order('requested_at', ascending: false)
+        .limit(50);
+    final transactionRows = await supabase
+        .from('wallet_transactions')
+        .select('id,type,amount,description,created_at')
+        .eq('shop_id', shopId)
+        .order('created_at', ascending: false)
+        .limit(50);
+    final payouts = List<Map<String, dynamic>>.from(payoutRows);
+    final transactions = List<Map<String, dynamic>>.from(transactionRows);
+    final balance = (balanceRow?['balance'] as num?)?.toInt() ?? 0;
+    final reserved = payouts
+        .where((p) => p['status'] == 'requested')
+        .fold<int>(0, (sum, p) => sum + ((p['amount'] as num?)?.toInt() ?? 0));
+    return WalletSnapshot(
+      balance: balance,
+      reserved: reserved,
+      available: balance - reserved,
+      payouts: payouts,
+      transactions: transactions,
+    );
+  }
+
+  void refreshWallet() {
+    setState(() => snapshot = loadWallet());
+  }
+
+  Future<void> requestPayout(int available) async {
+    final requested = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PayoutRequestDialog(
+        shopId: widget.shop['id'].toString(),
+        availableBalance: available,
+      ),
+    );
+    if (requested == true && mounted) {
+      refreshWallet();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('د پیسو ایستلو غوښتنه ثبت شوه.')),
+      );
+    }
+  }
+
+  String transactionLabel(String type) => switch (type) {
+        'sale' => 'د فرمایش پلور',
+        'commission' => 'د QAMVIO کمېشن',
+        'payout' => 'د پیسو ایستل',
+        'refund' => 'Refund',
+        'delivery_fee' => 'Delivery Fee',
+        'adjustment' => 'Balance Adjustment',
+        _ => type,
+      };
+
+  String payoutStatus(String status) => switch (status) {
+        'requested' => 'د تایید په انتظار',
+        'paid' => 'ورکړل شوي',
+        'rejected' => 'رد شوي',
+        _ => status,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Seller Wallet')),
+      body: FutureBuilder<WalletSnapshot>(
+        future: snapshot,
+        builder: (context, state) {
+          if (state.hasError) {
+            return Center(
+                child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text('Wallet لوډ نه شو: ${state.error}'),
+            ));
+          }
+          if (!state.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final data = state.data!;
+          return RefreshIndicator(
+            onRefresh: () async => refreshWallet(),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: brandGreen,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('د دوکان ټول Wallet Balance',
+                          style: TextStyle(color: Colors.white70)),
+                      const SizedBox(height: 8),
+                      Text('${data.balance} AFN',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _WalletAmount(
+                              label: 'د ایستلو وړ',
+                              amount: data.available,
+                            ),
+                          ),
+                          Expanded(
+                            child: _WalletAmount(
+                              label: 'Reserved',
+                              amount: data.reserved,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: data.available > 0
+                        ? () => requestPayout(data.available)
+                        : null,
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text('د پیسو ایستلو غوښتنه'),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                const Text('د Payout تاریخچه',
+                    style:
+                        TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                if (data.payouts.isEmpty)
+                  const Card(
+                    child: ListTile(
+                      leading: Icon(Icons.history),
+                      title: Text('تر اوسه د پیسو ایستلو غوښتنه نشته.'),
+                    ),
+                  )
+                else
+                  ...data.payouts.map((p) => Card(
+                        child: ListTile(
+                          leading: Icon(
+                            p['status'] == 'paid'
+                                ? Icons.check_circle_outline
+                                : (p['status'] == 'rejected'
+                                    ? Icons.cancel_outlined
+                                    : Icons.hourglass_top),
+                            color: p['status'] == 'paid'
+                                ? brandGreen
+                                : (p['status'] == 'rejected'
+                                    ? Colors.red
+                                    : Colors.orange),
+                          ),
+                          title: Text('${p['amount']} AFN • ${p['method']}'),
+                          subtitle: Text(
+                              '${payoutStatus(p['status'].toString())} • ${p['requested_at']}'),
+                          isThreeLine: p['note'] != null,
+                        ),
+                      )),
+                const SizedBox(height: 22),
+                const Text('Wallet Transactions',
+                    style:
+                        TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                if (data.transactions.isEmpty)
+                  const Card(
+                    child: ListTile(
+                      leading: Icon(Icons.receipt_long_outlined),
+                      title: Text('تر اوسه مالي معامله نشته.'),
+                    ),
+                  )
+                else
+                  ...data.transactions.map((t) {
+                    final amount = (t['amount'] as num?)?.toInt() ?? 0;
+                    final positive = amount >= 0;
+                    return Card(
+                      child: ListTile(
+                        leading: Icon(
+                          positive
+                              ? Icons.arrow_downward_rounded
+                              : Icons.arrow_upward_rounded,
+                          color: positive ? brandGreen : Colors.red,
+                        ),
+                        title: Text(transactionLabel(t['type'].toString())),
+                        subtitle: Text(
+                            '${t['description'] ?? ''} • ${t['created_at']}'),
+                        trailing: Text(
+                          '${positive ? '+' : ''}${amount} AFN',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: positive ? brandGreen : Colors.red,
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class WalletSnapshot {
+  const WalletSnapshot({
+    required this.balance,
+    required this.reserved,
+    required this.available,
+    required this.payouts,
+    required this.transactions,
+  });
+  final int balance;
+  final int reserved;
+  final int available;
+  final List<Map<String, dynamic>> payouts;
+  final List<Map<String, dynamic>> transactions;
+}
+
+class _WalletAmount extends StatelessWidget {
+  const _WalletAmount({required this.label, required this.amount});
+  final String label;
+  final int amount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(color: Colors.white70)),
+        const SizedBox(height: 4),
+        Text('${amount} AFN',
+            style: const TextStyle(
+                color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+      ],
+    );
+  }
+}
+
+class PayoutRequestDialog extends StatefulWidget {
+  const PayoutRequestDialog({
+    super.key,
+    required this.shopId,
+    required this.availableBalance,
+  });
+  final String shopId;
+  final int availableBalance;
+
+  @override
+  State<PayoutRequestDialog> createState() => _PayoutRequestDialogState();
+}
+
+class _PayoutRequestDialogState extends State<PayoutRequestDialog> {
+  final formKey = GlobalKey<FormState>();
+  final amount = TextEditingController();
+  final details = TextEditingController();
+  String method = 'Hawala';
+  bool busy = false;
+  String? error;
+
+  Future<void> submit() async {
+    if (!formKey.currentState!.validate()) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await supabase.rpc('qm_seller_request_payout', params: {
+        'p_shop_id': widget.shopId,
+        'p_amount': int.parse(amount.text.trim()),
+        'p_method': method,
+        'p_note': details.text.trim(),
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    amount.dispose();
+    details.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('د پیسو ایستلو غوښتنه'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('Available: ${widget.availableBalance} AFN'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: amount,
+                  keyboardType: TextInputType.number,
+                  textDirection: TextDirection.ltr,
+                  decoration:
+                      const InputDecoration(labelText: 'مقدار (AFN)'),
+                  validator: (v) {
+                    final value = int.tryParse((v ?? '').trim());
+                    if (value == null || value <= 0) return 'سم مقدار ولیکه.';
+                    if (value > widget.availableBalance) {
+                      return 'مقدار له موجود Balance څخه زیات دی.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: method,
+                  decoration:
+                      const InputDecoration(labelText: 'د پیسو ترلاسه کولو طریقه'),
+                  items: const [
+                    DropdownMenuItem(value: 'Hawala', child: Text('Hawala')),
+                    DropdownMenuItem(
+                        value: 'Bank transfer', child: Text('Bank transfer')),
+                    DropdownMenuItem(
+                        value: 'Mobile wallet', child: Text('Mobile wallet')),
+                    DropdownMenuItem(value: 'Other', child: Text('Other')),
+                  ],
+                  onChanged: (v) => setState(() => method = v ?? 'Hawala'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: details,
+                  minLines: 2,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'د حساب / ترلاسه کوونکي معلومات',
+                    hintText: 'شمېره، نوم یا نور اړین معلومات',
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'د پیسو ترلاسه کولو معلومات ولیکه.'
+                      : null,
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: const TextStyle(color: Colors.red)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: busy ? null : () => Navigator.pop(context, false),
+          child: const Text('لغوه'),
+        ),
+        FilledButton(
+          onPressed: busy ? null : submit,
+          child: Text(busy ? 'لېږل کېږي...' : 'غوښتنه ولېږه'),
+        ),
+      ],
+    );
+  }
+}
+
+class SellerNotificationsScreen extends StatefulWidget {
+  const SellerNotificationsScreen({super.key});
+
+  @override
+  State<SellerNotificationsScreen> createState() =>
+      _SellerNotificationsScreenState();
+}
+
+class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
+  late Future<List<Map<String, dynamic>>> notifications;
+
+  @override
+  void initState() {
+    super.initState();
+    notifications = loadNotifications();
+  }
+
+  Future<List<Map<String, dynamic>>> loadNotifications() async {
+    final userId = supabase.auth.currentUser!.id;
+    final rows = await supabase
+        .from('notifications')
+        .select('id,title,body,is_read,created_at')
+        .eq('user_id', userId)
+        .order('created_at', ascending: false)
+        .limit(100);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  void refreshNotifications() {
+    setState(() => notifications = loadNotifications());
+  }
+
+  Future<void> markRead(Map<String, dynamic> notification) async {
+    if (notification['is_read'] == true) return;
+    try {
+      await supabase
+          .from('notifications')
+          .update({'is_read': true})
+          .eq('id', notification['id'].toString())
+          .eq('user_id', supabase.auth.currentUser!.id);
+      if (mounted) refreshNotifications();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خبرتیا لوستل شوې نه شوه: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> markAllRead() async {
+    try {
+      await supabase
+          .from('notifications')
+          .update({'is_read': true})
+          .eq('user_id', supabase.auth.currentUser!.id)
+          .eq('is_read', false);
+      if (mounted) refreshNotifications();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خبرتیاوې تازه نه شوې: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('خبرتیاوې'),
+        actions: [
+          TextButton(
+            onPressed: markAllRead,
+            child: const Text('ټولې لوستل شوې وټاکه'),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: notifications,
+        builder: (context, state) {
+          if (state.hasError) {
+            return Center(child: Text('خبرتیاوې لوډ نه شوې: ${state.error}'));
+          }
+          if (!state.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final rows = state.data!;
+          if (rows.isEmpty) {
+            return const Center(child: Text('اوس مهال نوې خبرتیا نشته.'));
+          }
+          return RefreshIndicator(
+            onRefresh: () async => refreshNotifications(),
+            child: ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final item = rows[index];
+                final read = item['is_read'] == true;
+                return Card(
+                  color: read ? Colors.white : const Color(0xFFEAF5EF),
+                  child: ListTile(
+                    onTap: () => markRead(item),
+                    leading: Icon(
+                      read
+                          ? Icons.notifications_none
+                          : Icons.notifications_active,
+                      color: brandGreen,
+                    ),
+                    title: Text(
+                      item['title'].toString(),
+                      style: TextStyle(
+                          fontWeight:
+                              read ? FontWeight.normal : FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                        '${item['body']}\\n${item['created_at']}'),
+                    isThreeLine: true,
+                    trailing: read
+                        ? null
+                        : const Icon(Icons.circle,
+                            color: brandGreen, size: 9),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
     );
   }
 }
