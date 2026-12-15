@@ -91,9 +91,14 @@ trigger function that is not created by the migration history.
   Seller payout; and Admin dashboard access.
 - Two additional review-visibility checks passed: a visible review was readable
   by an anonymous visitor, and a hidden review was no longer publicly visible.
+- Three role-escalation checks passed: Buyer could not grant itself the Admin
+  role, Seller could not approve a shop through an Admin RPC, and Admin retained
+  dashboard access.
 - Seven pgTAP assertions for rider assignment and seven security-baseline
   assertions passed against the connected database inside rolled-back
   transactions.
+- The conditional first-migration guard was also executed against the
+  connected remote baseline inside a rolled-back transaction.
 - All synthetic workflow records and temporary Auth verification changes were
   rolled back. No test data was retained in production.
 - The new rider-assignment migration source and archived original migration
