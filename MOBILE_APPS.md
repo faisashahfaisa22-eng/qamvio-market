@@ -27,6 +27,17 @@ Add both URLs in Supabase Dashboard → Authentication → URL Configuration →
 
 The two apps use separate deep-link schemes so an email verification link opens the correct app.
 
+## Dashboard security checklist
+
+These are project-level settings and cannot be changed by the mobile apps or database migrations. Verify them in the Supabase Dashboard before public release:
+
+- **API → Exposed schemas:** keep `qamvio_private` out of the exposed schema list. RLS policies use functions in this schema internally; it must not become a client-facing PostgREST API schema.
+- **Authentication → URL Configuration:** confirm both app redirect URLs above are saved.
+- **Authentication → Providers → Email:** keep email confirmation enabled and make the server-side password strength rules match the apps (minimum 8 characters, uppercase, lowercase, number and symbol).
+- **Authentication → Password security:** enable leaked-password protection if the project's plan supports it. The current Security Advisor reports that this setting is disabled. Supabase documents this feature as available on Pro and above: https://supabase.com/docs/guides/auth/password-security.
+
+The database audit confirmed that the client roles cannot create objects in `public`, cannot directly read sensitive tables, and cannot grant themselves the Admin role. Do not remove the `qamvio_private` schema's internal grants without first redesigning the RLS helper functions that depend on them.
+
 ## Seller customer privacy
 
 - QAMVIO SELLER order details show the buyer's name only.
