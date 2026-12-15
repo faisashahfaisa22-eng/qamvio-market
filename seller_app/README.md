@@ -15,7 +15,7 @@ Standalone Flutter Android app for QAMVIO marketplace sellers.
 - Seller profile and sign-out
 
 ## Shared backend
-Uses the existing QAMVIO Supabase project and its existing RLS policies, RPC functions, tables and Storage buckets. It does not create or alter the database schema.
+Uses the existing QAMVIO Supabase project and its existing RLS policies, RPC functions, tables and Storage buckets. A minimal client-privilege migration restores only the table/column grants required by the mobile apps; existing RLS policies remain enabled and authoritative. Product stock and soft-delete fields are not directly writable by the app.
 
 ## Supabase redirect URL
 Add this exact URL to Authentication → URL Configuration → Redirect URLs:
