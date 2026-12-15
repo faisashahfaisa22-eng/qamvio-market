@@ -1,24 +1,54 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
+import 'core/auth_error_message.dart';
+import 'core/secure_auth_storage.dart';
 import 'core/delivery_pricing.dart';
 import 'core/password_policy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(
-    url: AppConfig.supabaseUrl,
-    anonKey: AppConfig.supabasePublishableKey,
-  );
-  runApp(ChangeNotifierProvider(
-    create: (_) => CartStore(),
-    child: const QamvioApp(),
-  ));
+  try {
+    await Supabase.initialize(
+      url: AppConfig.supabaseUrl,
+      anonKey: AppConfig.supabasePublishableKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureAuthStorage(),
+      ),
+    );
+    runApp(ChangeNotifierProvider(
+      create: (_) => CartStore(),
+      child: const QamvioApp(),
+    ));
+  } catch (_) {
+    runApp(const SupabaseStartupErrorApp());
+  }
 }
 
 final supabase = Supabase.instance.client;
+
+class SupabaseStartupErrorApp extends StatelessWidget {
+  const SupabaseStartupErrorApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'QAMVIO له سرور سره وصل نه شو. انټرنېټ وګوره او اپلیکیشن بیا خلاص کړه.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      );
+}
 
 class CartStore extends ChangeNotifier {
   final Map<String, Map<String, dynamic>> _items = {};
