@@ -610,7 +610,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('دوکان تاییدول؟'),
         content: Text(
-          'ایا د "\${shop['shop_name']}" دوکان تاییدوې؟ له تایید وروسته به Seller وکولای شي محصولات اضافه او فرمایشونه مدیریت کړي. د اوسني ډیفالټ کمېشن کچه ۰٪ ده.',
+          'ایا د "${shop['shop_name']}" دوکان تاییدوې؟ له تایید وروسته به Seller وکولای شي محصولات اضافه او فرمایشونه مدیریت کړي. د اوسني ډیفالټ کمېشن کچه ۰٪ ده.',
         ),
         actions: [
           TextButton(
@@ -728,7 +728,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
                                 style: TextStyle(
                                     fontSize: 19, fontWeight: FontWeight.bold),
                               ),
-                              Text('د تایید په انتظار کې: \${shops.length}'),
+                              Text('د تایید په انتظار کې: ${shops.length}'),
                             ],
                           ),
                         ),
