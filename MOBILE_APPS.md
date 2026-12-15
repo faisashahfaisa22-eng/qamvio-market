@@ -26,6 +26,13 @@ Add both URLs in Supabase Dashboard → Authentication → URL Configuration →
 
 The two apps use separate deep-link schemes so an email verification link opens the correct app.
 
+## Seller customer privacy
+
+- QAMVIO SELLER order details show the buyer's name only.
+- Buyer phone numbers are not selected or displayed in the Seller app.
+- The order stores a name snapshot at placement time. A database trigger fills it from the buyer profile, and the Seller app receives only this name field.
+- The name field is readable only on orders already visible to an authorized order party under the existing order RLS policy.
+
 ## Shared backend
 
 Both apps use the existing QAMVIO Supabase project. The Seller app uses the existing seller-role, shop, product, stock, order, wallet and payout RPCs. RLS policies remain enabled; the mobile-client grants are deliberately limited by role and, for product updates, by column.
