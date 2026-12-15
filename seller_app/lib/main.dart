@@ -485,6 +485,13 @@ class _SellerPasswordRecoveryScreenState
   }
 }
 
+class _SellerAccessData {
+  const _SellerAccessData({required this.isAdmin, required this.shops});
+
+  final bool isAdmin;
+  final List<Map<String, dynamic>> shops;
+}
+
 class SellerAccessGate extends StatefulWidget {
   const SellerAccessGate({super.key});
 
@@ -493,32 +500,48 @@ class SellerAccessGate extends StatefulWidget {
 }
 
 class _SellerAccessGateState extends State<SellerAccessGate> {
-  late Future<List<Map<String, dynamic>>> shopsFuture;
+  late Future<_SellerAccessData> accessFuture;
 
   @override
   void initState() {
     super.initState();
-    shopsFuture = loadSellerShops();
+    accessFuture = loadAccess();
   }
 
-  Future<List<Map<String, dynamic>>> loadSellerShops() async {
-    // Existing backend grants seller access only to verified active accounts.
+  Future<_SellerAccessData> loadAccess() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) throw Exception('Login required');
+
+    // Check the signed-in user's own role first. Admins must not be sent
+    // through seller onboarding or be assigned a seller role automatically.
+    final roleRows = await supabase
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', user.id);
+    final isAdmin = roleRows.any((row) => row['role'] == 'admin');
+    if (isAdmin) {
+      return const _SellerAccessData(isAdmin: true, shops: []);
+    }
+
     await supabase.rpc('qm_request_seller_role');
     final result = await supabase.rpc('qm_my_shops');
-    return List<Map<String, dynamic>>.from(result as List);
+    return _SellerAccessData(
+      isAdmin: false,
+      shops: List<Map<String, dynamic>>.from(result as List),
+    );
   }
 
   void reload() {
-    setState(() => shopsFuture = loadSellerShops());
+    setState(() => accessFuture = loadAccess());
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: shopsFuture,
+    return FutureBuilder<_SellerAccessData>(
+      future: accessFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const LoadingScreen(message: 'ستا Seller حساب چمتو کېږي...');
+          return const LoadingScreen(message: 'حساب چمتو کېږي...');
         }
         if (snapshot.hasError) {
           return ErrorScreen(
@@ -526,7 +549,11 @@ class _SellerAccessGateState extends State<SellerAccessGate> {
             onRetry: reload,
           );
         }
-        final shops = snapshot.data ?? [];
+        final access = snapshot.data!;
+        if (access.isAdmin) {
+          return const AdminShopApprovalScreen();
+        }
+        final shops = access.shops;
         if (shops.isEmpty) {
           return ShopApplicationScreen(onSubmitted: reload);
         }
@@ -540,6 +567,280 @@ class _SellerAccessGateState extends State<SellerAccessGate> {
         }
         return SellerShell(shop: shop);
       },
+    );
+  }
+}
+
+class AdminShopApprovalScreen extends StatefulWidget {
+  const AdminShopApprovalScreen({super.key});
+
+  @override
+  State<AdminShopApprovalScreen> createState() =>
+      _AdminShopApprovalScreenState();
+}
+
+class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
+  late Future<List<Map<String, dynamic>>> shopsFuture;
+  String? busyShopId;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    shopsFuture = loadPendingShops();
+  }
+
+  Future<List<Map<String, dynamic>>> loadPendingShops() async {
+    final result = await supabase.rpc(
+      'qm_admin_list_shops',
+      params: {
+        'p_status': 'pending',
+        'p_search': null,
+        'p_limit': 50,
+        'p_offset': 0,
+      },
+    );
+    return List<Map<String, dynamic>>.from(result as List);
+  }
+
+  Future<void> approveShop(Map<String, dynamic> shop) async {
+    final shopId = shop['shop_id'].toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('دوکان تاییدول؟'),
+        content: Text(
+          'ایا د "\${shop['shop_name']}" دوکان تاییدوې؟ له تایید وروسته به Seller وکولای شي محصولات اضافه او فرمایشونه مدیریت کړي. د اوسني ډیفالټ کمېشن کچه ۰٪ ده.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('نه'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('هو، تایید یې کړه'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      busyShopId = shopId;
+      error = null;
+    });
+    try {
+      await supabase.rpc(
+        'qm_admin_approve_shop',
+        params: {
+          'p_shop_id': shopId,
+          'p_status': 'approved',
+          'p_commission_pct': null,
+          'p_note': 'ستاسو دوکان په QAMVIO کې تایید شو. اوس محصولات اضافه کولای شئ.',
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('دوکان په بریالیتوب تایید شو.')),
+      );
+      setState(() {
+        busyShopId = null;
+        shopsFuture = loadPendingShops();
+      });
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        busyShopId = null;
+        error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        busyShopId = null;
+        error = 'تایید ترسره نه شو: $e';
+      });
+    }
+  }
+
+  Future<void> refresh() async {
+    setState(() {
+      error = null;
+      shopsFuture = loadPendingShops();
+    });
+    try {
+      await shopsFuture;
+    } catch (_) {
+      // The FutureBuilder below displays the error state.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('QAMVIO ADMIN'),
+        actions: [
+          IconButton(
+            tooltip: 'بیا تازه کړه',
+            onPressed: refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            tooltip: 'له حسابه ووځه',
+            onPressed: () => supabase.auth.signOut(),
+            icon: const Icon(Icons.logout),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: shopsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const LoadingScreen(message: 'د Seller غوښتنې لوډ کېږي...');
+          }
+          if (snapshot.hasError) {
+            return ErrorScreen(
+              message: snapshot.error.toString(),
+              onRetry: refresh,
+            );
+          }
+          final shops = snapshot.data ?? [];
+          return RefreshIndicator(
+            onRefresh: refresh,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.verified_user_outlined,
+                            color: brandGreen, size: 34),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'د Seller غوښتنې',
+                                style: TextStyle(
+                                    fontSize: 19, fontWeight: FontWeight.bold),
+                              ),
+                              Text('د تایید په انتظار کې: \${shops.length}'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(error!, style: const TextStyle(color: Colors.red)),
+                ],
+                if (shops.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 56),
+                    child: Column(
+                      children: [
+                        Icon(Icons.check_circle_outline,
+                            color: brandGreen, size: 60),
+                        SizedBox(height: 12),
+                        Text(
+                          'اوس مهال د تایید لپاره نوې غوښتنه نشته.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 16),
+                        ),
+                      ],
+                    ),
+                  ),
+                ...shops.map((shop) {
+                  final shopId = shop['shop_id'].toString();
+                  final isBusy = busyShopId == shopId;
+                  return Card(
+                    margin: const EdgeInsets.only(top: 12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              const CircleAvatar(
+                                backgroundColor: Color(0xFFE4F3EC),
+                                child: Icon(Icons.storefront,
+                                    color: brandGreen),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      shop['shop_name']?.toString() ?? 'دوکان',
+                                      style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                    Text(
+                                      shop['owner_name']?.toString() ?? '',
+                                      style: const TextStyle(
+                                          color: Colors.black54),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Chip(label: Text('Pending')),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          _adminDetail('ولسوالي', shop['district']),
+                          _adminDetail('پېژندنه', shop['description']),
+                          _adminDetail('د ثبت حالت', 'د تایید په انتظار'),
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            onPressed: isBusy ? null : () => approveShop(shop),
+                            icon: isBusy
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.check_circle_outline),
+                            label: Text(isBusy ? 'تایید کېږي...' : 'دوکان تایید کړه'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _adminDetail(String label, dynamic value) {
+    final textValue = value?.toString().trim() ?? '';
+    if (textValue.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 82,
+            child: Text(label,
+                style: const TextStyle(color: Colors.black54)),
+          ),
+          Expanded(child: Text(textValue)),
+        ],
+      ),
     );
   }
 }
