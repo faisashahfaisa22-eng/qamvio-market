@@ -359,8 +359,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('QAMVIO MARKET',
-      style: TextStyle(fontWeight: FontWeight.w900))),
+    appBar: AppBar(
+      title: const Text('QAMVIO MARKET',
+        style: TextStyle(fontWeight: FontWeight.w900)),
+      actions: [
+        IconButton(
+          tooltip: 'خبرتیاوې',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const BuyerNotificationsScreen()),
+          ),
+          icon: const Icon(Icons.notifications_none),
+        ),
+      ],
+    ),
     body: RefreshIndicator(
       onRefresh: () async {
         setState(() { products = loadProducts(); categories = loadCategories(); });
@@ -966,6 +977,140 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                           ),
                         ),
                     ],
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class BuyerNotificationsScreen extends StatefulWidget {
+  const BuyerNotificationsScreen({super.key});
+
+  @override
+  State<BuyerNotificationsScreen> createState() =>
+      _BuyerNotificationsScreenState();
+}
+
+class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
+  late Future<List<Map<String, dynamic>>> notifications;
+
+  @override
+  void initState() {
+    super.initState();
+    notifications = loadNotifications();
+  }
+
+  Future<List<Map<String, dynamic>>> loadNotifications() async {
+    final userId = supabase.auth.currentUser!.id;
+    final rows = await supabase
+        .from('notifications')
+        .select('id,title,body,is_read,created_at')
+        .eq('user_id', userId)
+        .order('created_at', ascending: false)
+        .limit(100);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  void refreshNotifications() {
+    setState(() => notifications = loadNotifications());
+  }
+
+  Future<void> markRead(Map<String, dynamic> item) async {
+    if (item['is_read'] == true) return;
+    try {
+      await supabase
+          .from('notifications')
+          .update({'is_read': true})
+          .eq('id', item['id'].toString())
+          .eq('user_id', supabase.auth.currentUser!.id);
+      if (mounted) refreshNotifications();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خبرتیا لوستل شوې نه شوه: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> markAllRead() async {
+    try {
+      await supabase
+          .from('notifications')
+          .update({'is_read': true})
+          .eq('user_id', supabase.auth.currentUser!.id)
+          .eq('is_read', false);
+      if (mounted) refreshNotifications();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خبرتیاوې تازه نه شوې: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('خبرتیاوې'),
+        actions: [
+          TextButton(
+            onPressed: markAllRead,
+            child: const Text('ټولې لوستل شوې وټاکه'),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: notifications,
+        builder: (context, state) {
+          if (state.hasError) {
+            return Center(child: Text('خبرتیاوې لوډ نه شوې: ${state.error}'));
+          }
+          if (!state.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final rows = state.data!;
+          if (rows.isEmpty) {
+            return const Center(child: Text('اوس مهال نوې خبرتیا نشته.'));
+          }
+          return RefreshIndicator(
+            onRefresh: () async => refreshNotifications(),
+            child: ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final item = rows[index];
+                final read = item['is_read'] == true;
+                return Card(
+                  color: read ? Colors.white : const Color(0xFFEAF5EF),
+                  child: ListTile(
+                    onTap: () => markRead(item),
+                    leading: Icon(
+                      read
+                          ? Icons.notifications_none
+                          : Icons.notifications_active,
+                      color: const Color(0xFF176B52),
+                    ),
+                    title: Text(
+                      item['title'].toString(),
+                      style: TextStyle(
+                        fontWeight:
+                            read ? FontWeight.normal : FontWeight.bold,
+                      ),
+                    ),
+                    subtitle: Text('${item['body']}\\n${item['created_at']}'),
+                    isThreeLine: true,
+                    trailing: read
+                        ? null
+                        : const Icon(Icons.circle,
+                            color: Color(0xFF176B52), size: 9),
                   ),
                 );
               },
