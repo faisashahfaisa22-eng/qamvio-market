@@ -11,7 +11,7 @@ This checklist covers the two Android apps in this repository. A successful CI b
 | Buyer | QAMVIO MARKET | `com.qamvio.qamvio_market` | `1.0.1+3` |
 | Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.1+3` |
 
-The number after `+` is the Android version code (currently 2). Before uploading, confirm that version code 2 has not already been used in the corresponding Play Console app. Every later upload must use a higher version code.
+The number after `+` is the Android version code (currently 3). Before uploading, confirm that version code 3 has not already been used in the corresponding Play Console app. Every later upload must use a higher version code.
 
 Both Android CI workflows pin `compileSdk` and `targetSdk` to API 36. Google Play requires new mobile apps and app updates submitted from 31 August 2026 to target Android 16 / API 36 or higher.
 
@@ -20,12 +20,12 @@ Both Android CI workflows pin `compileSdk` and `targetSdk` to API 36. Google Pla
 - Privacy policy: https://ozdjkgcyttdykdxlcfym.supabase.co/functions/v1/qamvio-account-deletion?page=privacy
 - Account deletion request: https://ozdjkgcyttdykdxlcfym.supabase.co/functions/v1/qamvio-account-deletion?page=delete
 - Support contact: info@qamvio.com
-- Account-deletion requests are queued for ownership verification and support review; accounts are not hard-deleted blindly because orders, shop ownership and financial records have restrictive references.
+- Both apps have an in-app deletion-request control. The public page also accepts deletion requests. Requests are queued for ownership verification and support review; a queued request is not itself completed account deletion.
 
 ## Release gates — must be completed before production submission
 
-- [ ] **Account deletion (blocking):** both apps allow account registration. The current Buyer and Seller app code does not yet provide a discoverable account-deletion path, and no public deletion-request web page is configured. Implement a genuine deletion/request process in each app and a working external web resource. Do not treat merely suspending or disabling an account as deletion. Explain any legally required retained records in the privacy policy.
-- [ ] **Privacy policy (blocking):** publish a complete, accurate policy on a public HTTPS URL, add the same URL to both Play Console listings, and include a contact email. A repository draft or private document is not a public policy URL.
+- [ ] **Account deletion (blocking):** the Buyer and Seller profile screens now expose an in-app deletion-request control, and a public HTTPS deletion-request page is implemented. Before submission, verify both flows end-to-end and operationalise the final deletion/anonymisation procedure. The current Edge Function records requests for support review; it does not automatically delete Auth accounts or personal data. Do not mark this gate complete until verified requests can actually be fulfilled, with legally required records minimised and explained in the privacy policy. See [ACCOUNT_DELETION_RUNBOOK.md](ACCOUNT_DELETION_RUNBOOK.md).
+- [ ] **Privacy policy (blocking):** the policy page is implemented at the public HTTPS URL above. Verify that it loads without signing in, review it for accuracy, and add the same URL to both Play Console listings with the contact email.
 - [ ] **Data Safety form:** complete it separately for Buyer and Seller using the final app behavior and all SDK/provider data practices. Review the data categories below; they are a starting point, not a substitute for the Play Console declarations.
 - [ ] **Store graphics:** supply a QAMVIO-branded 512 × 512 app icon, a 1024 × 500 feature graphic, and clear phone screenshots for each app. The repository currently has no dedicated store-graphics directory.
 - [ ] **Play Console app setup:** complete app access instructions, app category, contact details, content rating, target audience, ads declaration, country availability, and required policy declarations.
@@ -73,7 +73,7 @@ Backend provider: Supabase. The public app clients must use only the publishable
 - [ ] Confirm the `qamvio_private` schema is not exposed through the Data API.
 - [ ] Verify Supabase email redirect URLs for both apps.
 - [ ] Enable leaked-password protection if the Supabase plan supports it; Supabase documents this feature as Pro plan and above.
-- [ ] Confirm production SMTP/email deliverability, support contact, backups, and incident-response ownership.
+- [ ] Confirm production SMTP/email deliverability, support contact, backups, and incident-response ownership.\n- [ ] Test Buyer and Seller in-app deletion requests and the public web form; confirm duplicate requests are handled safely and the queue remains inaccessible to anon/authenticated clients.
 
 ## Current known outstanding items
 
