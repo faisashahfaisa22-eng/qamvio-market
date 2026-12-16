@@ -8,6 +8,7 @@ import 'core/app_config.dart';
 import 'package:qamvio_core/auth_error_message.dart';
 import 'core/secure_auth_storage.dart';
 import 'package:qamvio_core/password_policy.dart';
+import 'features/wallet/wallet_snapshot.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
