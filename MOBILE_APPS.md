@@ -68,9 +68,27 @@ Both apps use the existing QAMVIO Supabase project. The Seller app uses the exis
 
 The Buyer app has checkout, order history, cancellation and order-status notifications. An active Jalalabad City zone is configured in Supabase: Nangarhar / Jalalabad, AFN 50 base delivery (first kg included), AFN 10 for each additional kg, AFN 200 minimum order, and free delivery from AFN 2,000. The order RPC calculates the final fee server-side and validates the zone. Other districts are not enabled yet.
 
-## Android builds
+## Android builds and production signing
 
-- Buyer workflow: GitHub Actions workflow **Build QAMVIO Android APK**, artifact `qamvio-market-android-apk`.
-- Seller workflow: GitHub Actions workflow **Build QAMVIO SELLER Android APK**, artifact `qamvio-seller-android-apk`.
+- Buyer workflow: GitHub Actions workflow **Build QAMVIO Android APK**.
+- Seller workflow: GitHub Actions workflow **Build QAMVIO SELLER Android APK**.
+- When all four signing secrets are available, each workflow signs its APK with the QAMVIO upload keystore, verifies the APK using Android `apksigner`, and publishes a release artifact:
+  - Buyer: `qamvio-market-release-apk`
+  - Seller: `qamvio-seller-release-apk`
+- If all four secrets are absent, the workflows publish clearly labelled test artifacts instead. A partially configured secret set fails the workflow rather than silently producing a test-signed release.
+- Both workflows run Flutter analysis, Flutter tests, and the Python signing-helper tests before building.
 
-Both workflows run Flutter analysis and tests before building a release APK.
+### GitHub Actions signing secrets
+
+The repository uses these four Actions repository secrets:
+
+| Secret | Purpose |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | One-line Base64 content of `qamvio-upload.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_ALIAS` | `qamvio-upload` |
+| `ANDROID_KEY_PASSWORD` | Password for the `qamvio-upload` alias |
+
+The workflows create the temporary keystore and `key.properties` file on the GitHub runner, configure the generated Android Gradle project, verify the resulting APK signature, and remove the signing files at the end of the job. The keystore and passwords must never be committed to the repository. Keep a secure offline backup of the original `.jks` file and both passwords; future updates to the same Play Store app must use the registered upload key or the official Play App Signing key-reset process.
+
+Run each workflow from GitHub **Actions → Run workflow** after the four repository secrets are saved. A successful run provides the corresponding release APK artifact for download.
