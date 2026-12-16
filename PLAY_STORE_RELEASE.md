@@ -8,12 +8,19 @@ This checklist covers the two Android apps in this repository. A successful CI b
 
 | App | Store title | Android application ID | Current version |
 |---|---|---|---|
-| Buyer | QAMVIO MARKET | `com.qamvio.qamvio_market` | `1.0.0+2` |
-| Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.0+2` |
+| Buyer | QAMVIO MARKET | `com.qamvio.qamvio_market` | `1.0.1+3` |
+| Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.1+3` |
 
 The number after `+` is the Android version code (currently 2). Before uploading, confirm that version code 2 has not already been used in the corresponding Play Console app. Every later upload must use a higher version code.
 
 Both Android CI workflows pin `compileSdk` and `targetSdk` to API 36. Google Play requires new mobile apps and app updates submitted from 31 August 2026 to target Android 16 / API 36 or higher.
+
+## Public privacy and deletion resources
+
+- Privacy policy: https://ozdjkgcyttdykdxlcfym.supabase.co/functions/v1/qamvio-account-deletion?page=privacy
+- Account deletion request: https://ozdjkgcyttdykdxlcfym.supabase.co/functions/v1/qamvio-account-deletion?page=delete
+- Support contact: info@qamvio.com
+- Account-deletion requests are queued for ownership verification and support review; accounts are not hard-deleted blindly because orders, shop ownership and financial records have restrictive references.
 
 ## Release gates — must be completed before production submission
 
@@ -70,11 +77,11 @@ Backend provider: Supabase. The public app clients must use only the publishable
 
 ## Current known outstanding items
 
-1. Account deletion is not implemented in either app and must be addressed before publishing.
-2. No public privacy-policy URL or support contact was found in the repository.
+1. Account-deletion request controls and the public request page are implemented; support must verify requests and complete deletion/anonymisation under the operations runbook.
+2. Public privacy-policy and account-deletion URLs are configured above; verify both URLs are live after Edge Function deployment.
 3. Store graphics and final screenshots have not been added to the repository.
 4. The Supabase Security Advisor reports leaked-password protection disabled. The setting is available on Pro plan and above; on a Free plan, strengthen the minimum password length and character requirements as a fallback.
-5. The owner must confirm that version code 2 is unused in both Play Console apps.
+5. The owner must confirm that version code 3 is unused in both Play Console apps.
 
 ## Official policy references
 
