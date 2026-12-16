@@ -674,7 +674,7 @@ class _HomeScreenState extends State<HomeScreen> {
     body: RefreshIndicator(
       onRefresh: () async {
         setState(() { products = loadProducts(); categories = loadCategories(); });
-        await products;
+        await Future.wait([products, categories]);
       },
       child: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
@@ -1138,8 +1138,14 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     return List<Map<String, dynamic>>.from(rows);
   }
 
-  void refreshOrders() {
-    setState(() => orders = loadOrders());
+  Future<void> refreshOrders() async {
+    final next = loadOrders();
+    setState(() => orders = next);
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder displays the request error.
+    }
   }
 
   String statusLabel(String status) => switch (status) {
@@ -1251,7 +1257,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
               ? rows
               : rows.where((order) => order['status'] == statusFilter).toList();
           return RefreshIndicator(
-            onRefresh: () async => refreshOrders(),
+            onRefresh: refreshOrders,
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: visibleRows.length + 1 + (visibleRows.isEmpty ? 1 : 0),
@@ -1361,8 +1367,14 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
     return List<Map<String, dynamic>>.from(rows);
   }
 
-  void refreshNotifications() {
-    setState(() => notifications = loadNotifications());
+  Future<void> refreshNotifications() async {
+    final next = loadNotifications();
+    setState(() => notifications = next);
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder displays the request error.
+    }
   }
 
   Future<void> markRead(Map<String, dynamic> item) async {
@@ -1373,7 +1385,7 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
           .update({'is_read': true})
           .eq('id', item['id'].toString())
           .eq('user_id', supabase.auth.currentUser!.id);
-      if (mounted) refreshNotifications();
+      if (mounted) unawaited(refreshNotifications());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1390,7 +1402,7 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
           .update({'is_read': true})
           .eq('user_id', supabase.auth.currentUser!.id)
           .eq('is_read', false);
-      if (mounted) refreshNotifications();
+      if (mounted) unawaited(refreshNotifications());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1426,7 +1438,7 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
             return const Center(child: Text('اوس مهال نوې خبرتیا نشته.'));
           }
           return RefreshIndicator(
-            onRefresh: () async => refreshNotifications(),
+            onRefresh: refreshNotifications,
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: rows.length,
