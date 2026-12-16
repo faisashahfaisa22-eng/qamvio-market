@@ -2363,14 +2363,8 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
         .limit(50);
     final payouts = List<Map<String, dynamic>>.from(payoutRows);
     final transactions = List<Map<String, dynamic>>.from(transactionRows);
-    final balance = (balanceRow?['balance'] as num?)?.toInt() ?? 0;
-    final reserved = payouts
-        .where((p) => p['status'] == 'requested')
-        .fold<int>(0, (sum, p) => sum + ((p['amount'] as num?)?.toInt() ?? 0));
-    return WalletSnapshot(
-      balance: balance,
-      reserved: reserved,
-      available: balance - reserved,
+    return WalletSnapshot.fromRows(
+      balanceRow: balanceRow,
       payouts: payouts,
       transactions: transactions,
     );
@@ -2564,20 +2558,6 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
   }
 }
 
-class WalletSnapshot {
-  const WalletSnapshot({
-    required this.balance,
-    required this.reserved,
-    required this.available,
-    required this.payouts,
-    required this.transactions,
-  });
-  final int balance;
-  final int reserved;
-  final int available;
-  final List<Map<String, dynamic>> payouts;
-  final List<Map<String, dynamic>> transactions;
-}
 
 class _WalletAmount extends StatelessWidget {
   const _WalletAmount({required this.label, required this.amount});
