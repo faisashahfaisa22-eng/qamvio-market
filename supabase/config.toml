@@ -1,0 +1,4 @@
+project_id = "ozdjkgcyttdykdxlcfym"
+
+[functions.qamvio-account-deletion]
+verify_jwt = false
