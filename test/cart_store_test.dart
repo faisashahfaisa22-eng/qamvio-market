@@ -39,6 +39,22 @@ void main() {
       expect(cart.total, 250);
     });
 
+    test('supports multiple products from the same shop', () {
+      final cart = CartStore();
+
+      expect(cart.add(product(id: 'p1', shopId: 'shop-a', price: 100)), isTrue);
+      expect(cart.add(product(id: 'p2', shopId: 'shop-a', price: 250)), isTrue);
+
+      expect(cart.items, hasLength(2));
+      expect(cart.count, 2);
+      expect(cart.total, 350);
+
+      cart.changeQty('p1', 2);
+      expect(cart.count, 4);
+      expect(cart.total, 550);
+      cart.dispose();
+    });
+
     test('does not mix products from different shops', () {
       final cart = CartStore();
 
