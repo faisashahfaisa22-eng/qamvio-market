@@ -47,6 +47,12 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.qamvio --project-name qamvio_market .
 
+      - name: Pin Google Play target API level
+        run: python3 tool/configure_android_api_level.py android
+
+      - name: Test Android API-level configuration helper
+        run: python3 tool/test_configure_android_api_level.py
+
       - name: Set Android app display name
         run: |
           python3 - <<'PY'
