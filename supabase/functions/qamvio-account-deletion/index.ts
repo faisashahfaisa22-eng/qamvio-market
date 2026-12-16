@@ -161,7 +161,7 @@ const deletePage = page("Delete your account", [
   "form.addEventListener(\"submit\",async function(event){",
   "event.preventDefault();button.disabled=true;result.hidden=false;result.className=\"notice\";result.textContent=\"Submitting your request…\";",
   "var payload={action:\"web-request\",app_name:document.getElementById(\"app_name\").value,email:document.getElementById(\"email\").value.trim(),website:document.getElementById(\"website\").value};",
-  "try{var response=await fetch(window.location.pathname,{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify(payload)});",
+  "try{var response=await fetch(window.location.pathname,{method:\"POST\",headers:{\"Content-Type\":\"application/json\",\"apikey\":" + JSON.stringify(PUBLISHABLE_KEY) + "},body:JSON.stringify(payload)});",
   "var data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||\"Request could not be submitted.\");",
   "var ref=data.request_id?\" Reference: \"+data.request_id+\".\":\"\";",
   "result.textContent=\"Your request has been recorded.\"+ref+\" Please email info@qamvio.com from the registered account email and include this reference so we can verify ownership.\";",
