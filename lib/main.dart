@@ -1066,8 +1066,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               style: const TextStyle(fontWeight: FontWeight.bold)),
                           Text('Minimum Order: $minOrder AFN'),
                           Text('اټکلي Delivery Fee: $deliveryFee AFN'),
-                          const Text('لومړی کیلو د ۵۰ AFN په فیس کې شامل دی؛ هر اضافي کیلو ۱۰ AFN دی.',
-                              style: TextStyle(fontSize: 11, color: Colors.black54)),
+                          Text(
+                              zone['free_above'] == null
+                                  ? 'لومړی کیلو: ${zone['base_fee']} AFN؛ هر اضافي پیل شوی کیلو: ${zone['per_kg_fee']} AFN.'
+                                  : 'لومړی کیلو: ${zone['base_fee']} AFN؛ هر اضافي پیل شوی کیلو: ${zone['per_kg_fee']} AFN. د ${zone['free_above']} AFN یا تر هغې د لوړو فرمایشونو لپاره Delivery وړیا ده.',
+                              style: const TextStyle(
+                                  fontSize: 11, color: Colors.black54),
+                            ),
                           Text('Subtotal: ${cart.total} AFN'),
                           Text('ټولټال: ${cart.total + (deliveryFee ?? 0)} AFN'),
                           const SizedBox(height: 4),
