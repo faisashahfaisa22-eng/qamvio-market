@@ -7,6 +7,7 @@ on:
     paths:
       - "supabase/migrations/**"
       - "supabase/tests/**"
+      - "supabase/config.toml"
       - ".github/workflows/supabase-db-tests.yml"
   pull_request:
     branches:
