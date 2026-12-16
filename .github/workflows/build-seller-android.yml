@@ -44,6 +44,12 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.qamvio --project-name qamvio_seller .
 
+      - name: Pin Google Play target API level
+        run: python3 "$GITHUB_WORKSPACE/tool/configure_android_api_level.py" "$GITHUB_WORKSPACE/seller_app/android"
+
+      - name: Test Android API-level configuration helper
+        run: python3 "$GITHUB_WORKSPACE/tool/test_configure_android_api_level.py"
+
       - name: Set Android app display name
         run: |
           python3 - <<'PY'
