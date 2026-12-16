@@ -19,7 +19,7 @@ def _replace_setting(source: str, setting: str, api_level: int) -> str:
         raise ValueError(f"Unsupported Android setting: {setting}")
 
     pattern = re.compile(
-        rf"(?m)^([ \\t]*{names}[ \\t]*(?:=[ \\t]*|[ \\t]+))[^#\\r\\n]+$"
+        rf"(?m)^([ \t]*{names}[ \t]*(?:=[ \t]*|[ \t]+))[^#\r\n]+$"
     )
     matches = list(pattern.finditer(source))
     if len(matches) != 1:
