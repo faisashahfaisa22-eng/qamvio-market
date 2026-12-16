@@ -9,6 +9,7 @@ import 'package:qamvio_core/auth_error_message.dart';
 import 'core/secure_auth_storage.dart';
 import 'package:qamvio_core/password_policy.dart';
 import 'features/wallet/wallet_snapshot.dart';
+import 'core/order_workflow.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1472,13 +1473,8 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
 
   Future<void> advanceOrder(Map<String, dynamic> order) async {
     final current = order['status']?.toString() ?? '';
-    final next = switch (current) {
-      'placed' => 'accepted',
-      'accepted' => 'preparing',
-      'preparing' => 'ready',
-      _ => '',
-    };
-    if (next.isEmpty) return;
+    final next = SellerOrderWorkflow.nextStatus(current);
+    if (next == null) return;
     try {
       await supabase.rpc('qm_seller_update_order_status', params: {
         'p_order_id': order['id'].toString(),
