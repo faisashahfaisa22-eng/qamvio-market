@@ -46,11 +46,11 @@ def _add_kotlin_signing(source: str) -> str:
     if "keystoreProperties" in source or 'create("release")' in source:
         raise ValueError("Gradle file already appears to contain release signing configuration")
 
-    imports = "import java.io.FileInputStream\\nimport java.util.Properties\\n"
+    imports = "import java.io.FileInputStream\nimport java.util.Properties\n"
     if "import java.util.Properties" not in source:
         source = imports + source
 
-    plugins = re.search(r"(?m)^plugins\\s*\\{", source)
+    plugins = re.search(r"(?m)^plugins\s*\{", source)
     if not plugins:
         raise ValueError("Could not find the generated Kotlin Gradle plugins block")
     plugins_open = source.find("{", plugins.start())
@@ -61,7 +61,7 @@ val keystorePropertiesFile = rootProject.file("key.properties")
 require(keystorePropertiesFile.exists()) { "Android release signing key.properties is missing" }
 keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 """
-    source = source[: plugins_close + 1] + "\\n" + loader + source[plugins_close + 1 :]
+    source = source[: plugins_close + 1] + "\n" + loader + source[plugins_close + 1 :]
 
     android_match = re.search(r"(?m)^android\s*\{", source)
     if not android_match:
