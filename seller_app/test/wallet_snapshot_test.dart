@@ -52,6 +52,21 @@ void main() {
       expect(snapshot.available, 500);
     });
 
+    test('does not reserve completed or rejected payouts', () {
+      final snapshot = WalletSnapshot.fromRows(
+        balanceRow: {'balance': 900},
+        payouts: [
+          {'status': 'paid', 'amount': 400},
+          {'status': 'rejected', 'amount': 300},
+        ],
+        transactions: const [],
+      );
+
+      expect(snapshot.balance, 900);
+      expect(snapshot.reserved, 0);
+      expect(snapshot.available, 900);
+    });
+
     test('converts numeric amounts to whole AFN values', () {
       final snapshot = WalletSnapshot.fromRows(
         balanceRow: {'balance': 1250.9},
