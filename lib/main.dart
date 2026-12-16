@@ -8,6 +8,7 @@ import 'core/app_config.dart';
 import 'package:qamvio_core/auth_error_message.dart';
 import 'core/secure_auth_storage.dart';
 import 'core/delivery_pricing.dart';
+import 'state/cart_store.dart';
 import 'package:qamvio_core/password_policy.dart';
 
 Future<void> main() async {
@@ -50,44 +51,6 @@ class SupabaseStartupErrorApp extends StatelessWidget {
       );
 }
 
-class CartStore extends ChangeNotifier {
-  final Map<String, Map<String, dynamic>> _items = {};
-  List<Map<String, dynamic>> get items => _items.values.toList();
-  int get count => _items.values.fold(0, (n, p) => n + (p['qty'] as int));
-  int get total => _items.values.fold(0, (n, p) =>
-      n + ((p['price'] as num).toInt() * (p['qty'] as int)));
-
-  bool add(Map<String, dynamic> product) {
-    if (_items.isNotEmpty &&
-        _items.values.first['shop_id'] != product['shop_id']) {
-      return false;
-    }
-    final id = product['id'].toString();
-    if (_items.containsKey(id)) {
-      _items[id]!['qty'] = (_items[id]!['qty'] as int) + 1;
-    } else {
-      _items[id] = {...product, 'qty': 1};
-    }
-    notifyListeners();
-    return true;
-  }
-
-  void changeQty(String id, int delta) {
-    if (!_items.containsKey(id)) return;
-    final next = (_items[id]!['qty'] as int) + delta;
-    if (next <= 0) {
-      _items.remove(id);
-    } else {
-      _items[id]!['qty'] = next;
-    }
-    notifyListeners();
-  }
-
-  void clear() {
-    _items.clear();
-    notifyListeners();
-  }
-}
 
 class QamvioApp extends StatelessWidget {
   const QamvioApp({super.key});
