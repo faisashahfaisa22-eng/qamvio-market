@@ -5,9 +5,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
-import 'core/auth_error_message.dart';
+import 'package:qamvio_core/auth_error_message.dart';
 import 'core/secure_auth_storage.dart';
-import 'core/password_policy.dart';
+import 'package:qamvio_core/password_policy.dart';
+import 'features/wallet/wallet_snapshot.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1303,7 +1304,15 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
             style: TextStyle(fontWeight: FontWeight.w900)),
       ),
       body: RefreshIndicator(
-        onRefresh: () async => setState(() => summary = loadSummary()),
+        onRefresh: () async {
+          final next = loadSummary();
+          setState(() => summary = next);
+          try {
+            await next;
+          } catch (_) {
+            // FutureBuilder displays the request error.
+          }
+        },
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -1540,7 +1549,15 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
               ? rows
               : rows.where((order) => order['status'] == statusFilter).toList();
           return RefreshIndicator(
-            onRefresh: () async => setState(() => orders = loadOrders()),
+            onRefresh: () async {
+              final next = loadOrders();
+              setState(() => orders = next);
+              try {
+                await next;
+              } catch (_) {
+                // FutureBuilder displays the request error.
+              }
+            },
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: visibleRows.length + 1 + (visibleRows.isEmpty ? 1 : 0),
@@ -1695,8 +1712,14 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
         .toList();
   }
 
-  void refreshProducts() {
-    setState(() => products = loadProducts());
+  Future<void> refreshProducts() async {
+    final next = loadProducts();
+    setState(() => products = next);
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder displays the request error.
+    }
   }
 
   Future<void> addProduct() async {
@@ -1705,7 +1728,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
       barrierDismissible: false,
       builder: (_) => AddProductDialog(shopId: widget.shop['id'].toString()),
     );
-    if (saved == true && mounted) refreshProducts();
+    if (saved == true && mounted) unawaited(refreshProducts());
   }
 
   Future<void> editProduct(Map<String, dynamic> product) async {
@@ -1717,7 +1740,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
         product: product,
       ),
     );
-    if (saved == true && mounted) refreshProducts();
+    if (saved == true && mounted) unawaited(refreshProducts());
   }
 
   Future<void> deleteProduct(Map<String, dynamic> product) async {
@@ -1745,7 +1768,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
         'p_product_id': product['id'].toString(),
       });
       if (mounted) {
-        refreshProducts();
+        unawaited(refreshProducts());
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('محصول له لېست څخه لرې شو.')),
         );
@@ -1793,7 +1816,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
         'p_note': 'Stock added from QAMVIO SELLER',
       });
       if (mounted) {
-        refreshProducts();
+        unawaited(refreshProducts());
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Stock تازه شو.')));
       }
@@ -1830,7 +1853,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
             return const Center(child: Text('تر اوسه محصول نه دی ثبت شوی.'));
           }
           return RefreshIndicator(
-            onRefresh: () async => refreshProducts(),
+            onRefresh: refreshProducts,
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
               itemCount: rows.length,
@@ -2363,21 +2386,21 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
         .limit(50);
     final payouts = List<Map<String, dynamic>>.from(payoutRows);
     final transactions = List<Map<String, dynamic>>.from(transactionRows);
-    final balance = (balanceRow?['balance'] as num?)?.toInt() ?? 0;
-    final reserved = payouts
-        .where((p) => p['status'] == 'requested')
-        .fold<int>(0, (sum, p) => sum + ((p['amount'] as num?)?.toInt() ?? 0));
-    return WalletSnapshot(
-      balance: balance,
-      reserved: reserved,
-      available: balance - reserved,
+    return WalletSnapshot.fromRows(
+      balanceRow: balanceRow,
       payouts: payouts,
       transactions: transactions,
     );
   }
 
-  void refreshWallet() {
-    setState(() => snapshot = loadWallet());
+  Future<void> refreshWallet() async {
+    final next = loadWallet();
+    setState(() => snapshot = next);
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder displays the request error.
+    }
   }
 
   Future<void> requestPayout(int available) async {
@@ -2390,7 +2413,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
       ),
     );
     if (requested == true && mounted) {
-      refreshWallet();
+      await refreshWallet();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('د پیسو ایستلو غوښتنه ثبت شوه.')),
       );
@@ -2433,7 +2456,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
           }
           final data = state.data!;
           return RefreshIndicator(
-            onRefresh: () async => refreshWallet(),
+            onRefresh: refreshWallet,
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -2564,20 +2587,6 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
   }
 }
 
-class WalletSnapshot {
-  const WalletSnapshot({
-    required this.balance,
-    required this.reserved,
-    required this.available,
-    required this.payouts,
-    required this.transactions,
-  });
-  final int balance;
-  final int reserved;
-  final int available;
-  final List<Map<String, dynamic>> payouts;
-  final List<Map<String, dynamic>> transactions;
-}
 
 class _WalletAmount extends StatelessWidget {
   const _WalletAmount({required this.label, required this.amount});
@@ -2759,8 +2768,14 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
     return List<Map<String, dynamic>>.from(rows);
   }
 
-  void refreshNotifications() {
-    setState(() => notifications = loadNotifications());
+  Future<void> refreshNotifications() async {
+    final next = loadNotifications();
+    setState(() => notifications = next);
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder displays the request error.
+    }
   }
 
   Future<void> markRead(Map<String, dynamic> notification) async {
@@ -2771,7 +2786,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
           .update({'is_read': true})
           .eq('id', notification['id'].toString())
           .eq('user_id', supabase.auth.currentUser!.id);
-      if (mounted) refreshNotifications();
+      if (mounted) unawaited(refreshNotifications());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2788,7 +2803,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
           .update({'is_read': true})
           .eq('user_id', supabase.auth.currentUser!.id)
           .eq('is_read', false);
-      if (mounted) refreshNotifications();
+      if (mounted) unawaited(refreshNotifications());
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2824,7 +2839,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
             return const Center(child: Text('اوس مهال نوې خبرتیا نشته.'));
           }
           return RefreshIndicator(
-            onRefresh: () async => refreshNotifications(),
+            onRefresh: refreshNotifications,
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: rows.length,

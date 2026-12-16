@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qamvio_market/core/password_policy.dart';
+import 'package:qamvio_core/password_policy.dart';
 
 void main() {
   group('QAMVIO password policy', () {

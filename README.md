@@ -27,7 +27,7 @@ Add this exact URL to Supabase Authentication → URL Configuration → Redirect
 ## Build
 Open **Actions → Build QAMVIO Android APK**. The workflow runs Flutter analyze,
 unit tests and a release APK build for pushes and pull requests affecting the
-buyer app. Download the `qamvio-market-android-apk` artifact after success.
+buyer app. With the four Android signing secrets configured, download `qamvio-market-release-apk`; without them, the workflow labels the artifact `qamvio-market-test-apk`. The Seller workflow publishes `qamvio-seller-release-apk` or `qamvio-seller-test-apk` in the same way.
 
 ## Local build
 ```bash
@@ -41,3 +41,6 @@ flutter build apk --release
 ## Backend
 The buyer app connects to the existing marketplace schema and RPC functions.
 Database schema and production data are not changed by Flutter builds.
+
+## Security review
+See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for the latest read-only Supabase access-control and migration-history audit, including the remaining Dashboard Auth setting.

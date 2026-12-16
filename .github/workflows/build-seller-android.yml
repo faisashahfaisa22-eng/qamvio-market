@@ -6,11 +6,15 @@ on:
     branches: [main]
     paths:
       - 'seller_app/**'
+      - 'packages/**'
+      - 'tool/**'
       - '.github/workflows/build-seller-android.yml'
   push:
     branches: [main]
     paths:
       - 'seller_app/**'
+      - 'packages/**'
+      - 'tool/**'
       - '.github/workflows/build-seller-android.yml'
 
 permissions:
@@ -89,11 +93,33 @@ jobs:
               manifest.write_text(text)
           PY
 
+      - name: Test Android signing helper
+        run: python3 -m unittest discover -s ../tool -p 'test_*.py' -v
+
+      - name: Configure production signing
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            python3 "$GITHUB_WORKSPACE/tool/configure_android_signing.py" "$GITHUB_WORKSPACE/seller_app/android"
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [ -z "$ANDROID_KEYSTORE_BASE64" ] && [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && [ -z "$ANDROID_KEY_ALIAS" ] && [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Production signing secrets are not configured. This build is for testing only."
+          else
+            echo "::error::All four Android signing secrets must be configured together."
+            exit 1
+          fi
+
       - name: Install dependencies
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze lib ../packages/qamvio_core/lib --no-fatal-infos
 
       - name: Run tests
         run: flutter test
@@ -101,10 +127,22 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
+      - name: Verify production APK signature
+        if: steps.signing.outputs.configured == 'true'
+        run: |
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          apksigner="$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$apksigner" || { echo "::error::Android apksigner was not found."; exit 1; }
+          "$apksigner" verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk
+
       - name: Upload seller APK
         uses: actions/upload-artifact@v4
         with:
-          name: qamvio-seller-android-apk
+          name: ${{ steps.signing.outputs.configured == 'true' && 'qamvio-seller-release-apk' || 'qamvio-seller-test-apk' }}
           path: seller_app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Remove signing materials
+        if: always()
+        run: rm -f android/key.properties android/app/upload-keystore.jks

@@ -12,3 +12,6 @@ android/local.properties
 .env
 *.jks
 *.keystore
+
+# Never commit Android release-signing credentials.
+**/key.properties

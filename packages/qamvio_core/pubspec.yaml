@@ -1,0 +1,7 @@
+name: qamvio_core
+description: Shared, app-independent QAMVIO authentication and domain utilities.
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"

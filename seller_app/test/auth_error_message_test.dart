@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qamvio_seller/core/auth_error_message.dart';
+import 'package:qamvio_core/auth_error_message.dart';
 
 void main() {
   group('QAMVIO SELLER Auth error messages', () {
