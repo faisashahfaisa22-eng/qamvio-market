@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'core/app_config.dart';
 import 'package:qamvio_core/auth_error_message.dart';
@@ -181,6 +182,27 @@ class AuthConnectionErrorScreen extends StatelessWidget {
       );
 }
 
+
+
+Future<void> openQamvioPrivacyPolicy(BuildContext context) async {
+  final uri = Uri.parse(
+    'https://ozdjkgcyttdykdxlcfym.supabase.co/functions/v1/qamvio-account-deletion?page=privacy',
+  );
+  try {
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('د محرمیت پاڼه پرانیستل نه شوه. info@qamvio.com ته ولیکئ.')),
+      );
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('د محرمیت پاڼه پرانیستل نه شوه. info@qamvio.com ته ولیکئ.')),
+      );
+    }
+  }
+}
 
 Future<void> requestAccountDeletion(BuildContext context, String appName) async {
   final confirmed = await showDialog<bool>(
@@ -1657,6 +1679,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               label: const Text('نوم بدل کړه'),
             ),
             const SizedBox(height: 20),
+            OutlinedButton.icon(
+              onPressed: () => openQamvioPrivacyPolicy(context),
+              icon: const Icon(Icons.privacy_tip_outlined),
+              label: const Text('د محرمیت تګلاره'),
+            ),
+            const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () => requestAccountDeletion(context, 'buyer'),
               icon: const Icon(Icons.delete_outline, color: Colors.red),
