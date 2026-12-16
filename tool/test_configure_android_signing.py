@@ -1,4 +1,5 @@
 import base64
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -52,6 +53,22 @@ class AndroidSigningConfigurationTests(unittest.TestCase):
             configured = gradle.read_text(encoding="utf-8")
             self.assertIn("signingConfigs {", configured)
             self.assertIn("signingConfig signingConfigs.release", configured)
+
+    def test_signing_materials_are_owner_read_write_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            android = Path(tmp)
+            app = android / "app"
+            app.mkdir()
+            (app / "build.gradle.kts").write_text(
+                'plugins {\n    id("com.android.application")\n}\n'
+                'android {\n    buildTypes {\n        release {\n'
+                '        }\n    }\n}\n',
+                encoding="utf-8",
+            )
+            configure_android_signing(android, self.env())
+
+            self.assertEqual(stat.S_IMODE((app / "upload-keystore.jks").stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE((android / "key.properties").stat().st_mode), 0o600)
 
     def test_rejects_missing_secrets(self):
         with tempfile.TemporaryDirectory() as tmp:
