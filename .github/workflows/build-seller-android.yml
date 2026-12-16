@@ -5,6 +5,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'PLAY_STORE_RELEASE.md'
       - 'seller_app/**'
       - 'packages/**'
       - 'tool/**'
