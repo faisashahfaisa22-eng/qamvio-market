@@ -6,11 +6,13 @@ on:
     branches: [main]
     paths:
       - 'seller_app/**'
+      - 'packages/**'
       - '.github/workflows/build-seller-android.yml'
   push:
     branches: [main]
     paths:
       - 'seller_app/**'
+      - 'packages/**'
       - '.github/workflows/build-seller-android.yml'
 
 permissions:
@@ -93,7 +95,7 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze lib ../packages/qamvio_core/lib --no-fatal-infos
 
       - name: Run tests
         run: flutter test
