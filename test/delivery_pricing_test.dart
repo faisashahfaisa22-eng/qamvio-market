@@ -2,36 +2,82 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_market/core/delivery_pricing.dart';
 
 void main() {
-  group('Jalalabad delivery pricing', () {
-    const base = 50;
-    const perExtraKg = 10;
-    const freeAbove = 2000;
-
-    int fee({required int subtotal, required num weight}) {
-      return DeliveryPricing.estimate(
-        subtotal: subtotal,
-        totalWeightKg: weight,
-        baseFee: base,
-        perKgFee: perExtraKg,
-        freeAbove: freeAbove,
-      );
-    }
-
+  group('Delivery pricing', () {
     test('base fee includes the first kilogram', () {
-      expect(fee(subtotal: 1000, weight: 0.25), 50);
-      expect(fee(subtotal: 1000, weight: 1), 50);
+      expect(
+        DeliveryPricing.estimate(
+          subtotal: 1000,
+          totalWeightKg: 1,
+          baseFee: 50,
+          perKgFee: 10,
+        ),
+        50,
+      );
     });
 
-    test('charges each additional started kilogram', () {
-      expect(fee(subtotal: 1000, weight: 1.1), 60);
-      expect(fee(subtotal: 1000, weight: 2), 60);
-      expect(fee(subtotal: 1000, weight: 2.1), 70);
+    test('charges each additional started kilogram using zone rates', () {
+      expect(
+        DeliveryPricing.estimate(
+          subtotal: 1000,
+          totalWeightKg: 1.1,
+          baseFee: 70,
+          perKgFee: 15,
+        ),
+        85,
+      );
+      expect(
+        DeliveryPricing.estimate(
+          subtotal: 1000,
+          totalWeightKg: 2,
+          baseFee: 70,
+          perKgFee: 15,
+        ),
+        85,
+      );
+      expect(
+        DeliveryPricing.estimate(
+          subtotal: 1000,
+          totalWeightKg: 2.1,
+          baseFee: 70,
+          perKgFee: 15,
+        ),
+        100,
+      );
     });
 
-    test('free delivery starts at the configured threshold', () {
-      expect(fee(subtotal: 1999, weight: 1), 50);
-      expect(fee(subtotal: 2000, weight: 3), 0);
-      expect(fee(subtotal: 2500, weight: 5), 0);
+    test('free delivery starts at the configured zone threshold', () {
+      expect(
+        DeliveryPricing.estimate(
+          subtotal: 1999,
+          totalWeightKg: 3,
+          baseFee: 70,
+          perKgFee: 15,
+          freeAbove: 2000,
+        ),
+        100,
+      );
+      expect(
+        DeliveryPricing.estimate(
+          subtotal: 2000,
+          totalWeightKg: 3,
+          baseFee: 70,
+          perKgFee: 15,
+          freeAbove: 2000,
+        ),
+        0,
+      );
+    });
+
+    test('zones without a free-delivery threshold always use their rates', () {
+      expect(
+        DeliveryPricing.estimate(
+          subtotal: 10000,
+          totalWeightKg: 1,
+          baseFee: 90,
+          perKgFee: 20,
+        ),
+        90,
+      );
     });
   });
 }
