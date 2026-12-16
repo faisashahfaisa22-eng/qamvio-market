@@ -22,7 +22,11 @@ No production rows, schema, Auth settings, or migration records were changed dur
 - Policies are present across all 23 application tables.
 - The `anon` role has no direct table grants in the public schema.
 - Neither `anon` nor `authenticated` can create objects in the `public` or `qamvio_private` schemas.
-- Authenticated table-level grants are limited to the operations required by the app; RLS policies continue to determine which rows are visible or writable.
+- Authenticated direct table grants are limited to:
+  - `addresses`: SELECT, INSERT, UPDATE, DELETE.
+  - `product_images`: SELECT, DELETE.
+  - SELECT on `admin_audit_logs`, `categories`, `delivery_zones`, `inventory_movements`, `notifications`, `order_items`, `orders`, `payouts`, `platform_settings`, `products`, `rider_cash_settlements`, `riders`, `shop_wallet_balances`, `shops`, `user_roles`, `users`, and `wallet_transactions`.
+  - No direct table grant was returned for the remaining public tables. RLS policies continue to determine which rows are visible or writable.
 
 ### Admin and privileged functions
 
