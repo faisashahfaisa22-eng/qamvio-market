@@ -147,6 +147,16 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
+      - name: Build release App Bundle
+        run: flutter build appbundle --release
+
+      - name: Verify production App Bundle signature
+        if: steps.signing.outputs.configured == 'true'
+        run: |
+          app_bundle="build/app/outputs/bundle/release/app-release.aab"
+          jarsigner -verify -verbose -certs "$app_bundle"
+          keytool -printcert -jarfile "$app_bundle"
+
       - name: Verify production APK signature
         if: steps.signing.outputs.configured == 'true'
         run: |
@@ -160,6 +170,14 @@ jobs:
         with:
           name: ${{ steps.signing.outputs.configured == 'true' && 'qamvio-market-release-apk' || 'qamvio-market-test-apk' }}
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.signing.outputs.configured == 'true' && 'qamvio-market-release-aab' || 'qamvio-market-test-aab' }}
+          path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 7
 
