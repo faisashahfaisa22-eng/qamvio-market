@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'PLAY_STORE_RELEASE.md'
+      - 'supabase/config.toml'
       - 'supabase/functions/qamvio-account-deletion/**'
       - 'supabase/migrations/**'
       - '.github/workflows/supabase-functions.yml'
