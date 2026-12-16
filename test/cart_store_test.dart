@@ -57,6 +57,23 @@ void main() {
       expect(cart.total, 100);
     });
 
+    test('does not notify listeners when a different shop is rejected', () {
+      final cart = CartStore();
+      cart.add(product(id: 'p1', shopId: 'shop-a', price: 100));
+      var notifications = 0;
+      cart.addListener(() => notifications++);
+
+      final added = cart.add(
+        product(id: 'p2', shopId: 'shop-b', price: 200),
+      );
+
+      expect(added, isFalse);
+      expect(notifications, 0);
+      expect(cart.count, 1);
+      expect(cart.total, 100);
+      cart.dispose();
+    });
+
     test('decreases quantity and removes item at zero', () {
       final cart = CartStore();
       cart.add(product(id: 'p1', shopId: 'shop-a', price: 75));
