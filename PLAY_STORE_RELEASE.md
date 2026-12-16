@@ -73,7 +73,8 @@ Backend provider: Supabase. The public app clients must use only the publishable
 - [ ] Confirm the `qamvio_private` schema is not exposed through the Data API.
 - [ ] Verify Supabase email redirect URLs for both apps.
 - [ ] Enable leaked-password protection if the Supabase plan supports it; Supabase documents this feature as Pro plan and above.
-- [ ] Confirm production SMTP/email deliverability, support contact, backups, and incident-response ownership.\n- [ ] Test Buyer and Seller in-app deletion requests and the public web form; confirm duplicate requests are handled safely and the queue remains inaccessible to anon/authenticated clients.
+- [ ] Confirm production SMTP/email deliverability, support contact, backups, and incident-response ownership.
+- [ ] Test Buyer and Seller in-app deletion requests and the public web form; confirm duplicate requests are handled safely and the queue remains inaccessible to anon/authenticated clients.
 
 ## Current known outstanding items
 
