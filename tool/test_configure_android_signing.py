@@ -32,7 +32,7 @@ class AndroidSigningConfigurationTests(unittest.TestCase):
             configure_android_signing(android, self.env())
             configured = gradle.read_text(encoding="utf-8")
             self.assertIn('create("release")', configured)
-            self.assertTrue(configured.startswith("import java.io.FileInputStream\\nimport java.util.Properties\\n"))
+            self.assertTrue(configured.startswith("import java.io.FileInputStream\nimport java.util.Properties\n"))
             self.assertIn("keystoreProperties.load(FileInputStream(keystorePropertiesFile))", configured)
             self.assertIn('signingConfig = signingConfigs.getByName("release")', configured)
             self.assertEqual((app / "upload-keystore.jks").read_bytes(), b"test-keystore-bytes")
