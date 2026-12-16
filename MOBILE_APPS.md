@@ -38,6 +38,15 @@ These are project-level settings and cannot be changed by the mobile apps or dat
 
 The database audit confirmed that the client roles cannot create objects in `public`, cannot directly read sensitive tables, and cannot grant themselves the Admin role. Do not remove the `qamvio_private` schema's internal grants without first redesigning the RLS helper functions that depend on them.
 
+## Shared Flutter package
+
+Both apps use the local `packages/qamvio_core` Dart package for common authentication utilities:
+- Shared password-strength validation.
+- Shared safe Pashto mapping for Supabase Auth errors.
+- App-specific Supabase redirect URLs and encrypted session storage remain in each app until a later refactoring step.
+
+Both Android CI workflows include `packages/**` changes and analyze the shared package source.
+
 ## Seller customer privacy
 
 - QAMVIO SELLER order details show the buyer's name only.
