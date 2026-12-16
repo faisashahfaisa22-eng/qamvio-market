@@ -5,10 +5,10 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_config.dart';
-import 'core/auth_error_message.dart';
+import 'package:qamvio_core/auth_error_message.dart';
 import 'core/secure_auth_storage.dart';
 import 'core/delivery_pricing.dart';
-import 'core/password_policy.dart';
+import 'package:qamvio_core/password_policy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
