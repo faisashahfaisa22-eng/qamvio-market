@@ -190,6 +190,64 @@ class AuthConnectionErrorScreen extends StatelessWidget {
       );
 }
 
+
+Future<void> requestAccountDeletion(BuildContext context, String appName) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('د حساب د حذف غوښتنه'),
+      content: const Text(
+        'ایا غواړئ د خپل QAMVIO حساب د حذف غوښتنه ثبت کړئ؟ '
+        'دا غوښتنه د ملاتړ ټیم ته استول کېږي. د هویت له تایید او د خلاصو فرمایشونو '
+        'او مالي موضوعاتو له ارزونې وروسته به پروسس شي. حساب په دې تڼۍ سمدستي نه حذف کېږي.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('بېرته'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('غوښتنه ثبت کړه'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    final response = await supabase.functions.invoke(
+      'qamvio-account-deletion',
+      body: {'action': 'app-request', 'app_name': appName},
+    );
+    final data = response.data;
+    if (data is! Map || data['ok'] != true) {
+      throw StateError('Account deletion request was not accepted.');
+    }
+    final requestId = data['request_id']?.toString();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            requestId == null
+                ? 'ستاسو د حذف غوښتنه مخکې ثبت شوې ده. د مرستې لپاره info@qamvio.com ته ولیکئ.'
+                : 'غوښتنه ثبت شوه. د غوښتنې شمېره: $requestId',
+          ),
+          duration: const Duration(seconds: 7),
+        ),
+      );
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('غوښتنه ثبت نه شوه. مهرباني وکړئ info@qamvio.com ته ولیکئ.'),
+        ),
+      );
+    }
+  }
+}
+
 Future<void> signOutWithFeedback(BuildContext context) async {
   try {
     await supabase.auth.signOut();
@@ -2924,6 +2982,15 @@ class SellerProfileScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          OutlinedButton.icon(
+            onPressed: () => requestAccountDeletion(context, 'seller'),
+            icon: const Icon(Icons.delete_outline, color: Colors.red),
+            label: const Text(
+              'د حساب د حذف غوښتنه',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => signOutWithFeedback(context),
             icon: const Icon(Icons.logout),
