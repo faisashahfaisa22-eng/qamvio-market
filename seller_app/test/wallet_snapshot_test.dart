@@ -24,6 +24,20 @@ void main() {
       expect(snapshot.transactions, hasLength(1));
     });
 
+    test('returns a zero snapshot for an empty wallet', () {
+      final snapshot = WalletSnapshot.fromRows(
+        balanceRow: null,
+        payouts: const [],
+        transactions: const [],
+      );
+
+      expect(snapshot.balance, 0);
+      expect(snapshot.reserved, 0);
+      expect(snapshot.available, 0);
+      expect(snapshot.payouts, isEmpty);
+      expect(snapshot.transactions, isEmpty);
+    });
+
     test('defaults a missing balance to zero', () {
       final snapshot = WalletSnapshot.fromRows(
         balanceRow: null,
