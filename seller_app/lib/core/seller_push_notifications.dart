@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'seller_notification_copy.dart';
 
 @pragma('vm:entry-point')
 Future<void> sellerFirebaseMessagingBackgroundHandler(
@@ -15,10 +18,18 @@ Future<void> sellerFirebaseMessagingBackgroundHandler(
 class SellerPushNotifications {
   SellerPushNotifications._();
 
+  static const String _channelId = 'qamvio_seller_orders';
+  static const String _channelName = 'د نویو فرمایشونو خبرتیاوې';
+  static const String _channelDescription =
+      'د QAMVIO SELLER د نویو فرمایشونو خبرتیاوې';
+
   static final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
+  static final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
 
   static bool _firebaseReady = false;
+  static bool _localNotificationsReady = false;
   static String? _activeUserId;
   static String? _activeShopId;
   static SupabaseClient? _supabase;
@@ -32,6 +43,32 @@ class SellerPushNotifications {
       FirebaseMessaging.onBackgroundMessage(
         sellerFirebaseMessagingBackgroundHandler,
       );
+
+      try {
+        await _localNotifications.initialize(
+          settings: const InitializationSettings(
+            android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          ),
+        );
+        final androidNotifications = _localNotifications
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        await androidNotifications?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            _channelId,
+            _channelName,
+            description: _channelDescription,
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+          ),
+        );
+        _localNotificationsReady = true;
+      } catch (error) {
+        // FCM remains available; foreground messages fall back to an in-app banner.
+        debugPrint('QAMVIO local notification setup failed: $error');
+      }
+
       _firebaseReady = true;
     } catch (error) {
       // Keep login and other app features usable if Firebase is not configured.
@@ -96,12 +133,11 @@ class SellerPushNotifications {
         );
       });
 
-      _foregroundSubscription ??= FirebaseMessaging.onMessage.listen(
-        _showMessage,
-      );
-      _openedSubscription ??= FirebaseMessaging.onMessageOpenedApp.listen(
-        _showMessage,
-      );
+      _foregroundSubscription ??= FirebaseMessaging.onMessage.listen((message) {
+        unawaited(_showForegroundNotification(message));
+      });
+      _openedSubscription ??=
+          FirebaseMessaging.onMessageOpenedApp.listen(_showMessage);
 
       final initialMessage =
           await FirebaseMessaging.instance.getInitialMessage();
@@ -131,13 +167,63 @@ class SellerPushNotifications {
     );
   }
 
+  static String _messageTitle(RemoteMessage message) {
+    return sellerNotificationTitle(
+      message.notification?.title ??
+          message.data['title']?.toString() ??
+          'QAMVIO SELLER',
+    );
+  }
+
+  static String _messageBody(RemoteMessage message) {
+    return sellerNotificationBody(
+      message.notification?.body ??
+          message.data['body']?.toString() ??
+          'تاسو نوې خبرتیا لرئ.',
+    );
+  }
+
+  static Future<void> _showForegroundNotification(
+    RemoteMessage message,
+  ) async {
+    final title = _messageTitle(message);
+    final body = _messageBody(message);
+
+    if (_localNotificationsReady) {
+      try {
+        await _localNotifications.show(
+          id: message.messageId?.hashCode ??
+              DateTime.now().millisecondsSinceEpoch,
+          title: title,
+          body: body,
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              _channelId,
+              _channelName,
+              channelDescription: _channelDescription,
+              importance: Importance.max,
+              priority: Priority.high,
+              playSound: true,
+              enableVibration: true,
+              category: AndroidNotificationCategory.message,
+            ),
+          ),
+          payload: message.data['order_no']?.toString(),
+        );
+        return;
+      } catch (error) {
+        debugPrint('QAMVIO foreground notification display failed: $error');
+      }
+    }
+
+    _showSnackBar(title, body);
+  }
+
   static void _showMessage(RemoteMessage message) {
-    final title = message.notification?.title ??
-        message.data['title']?.toString() ??
-        'QAMVIO SELLER';
-    final body = message.notification?.body ??
-        message.data['body']?.toString() ??
-        'تاسو نوې خبرتیا لرئ.';
+    _showSnackBar(_messageTitle(message), _messageBody(message));
+  }
+
+  static void _showSnackBar(String title, String body) {
     final messenger = scaffoldMessengerKey.currentState;
     if (messenger == null) return;
 
