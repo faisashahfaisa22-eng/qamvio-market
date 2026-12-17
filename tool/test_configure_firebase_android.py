@@ -63,6 +63,7 @@ class ConfigureFirebaseAndroidTests(unittest.TestCase):
             manifest = (android / "app" / "src" / "main" / "AndroidManifest.xml").read_text()
             self.assertIn('id("com.google.gms.google-services") version "4.4.4" apply false', settings)
             self.assertIn('id("com.google.gms.google-services")', app)
+            self.assertLess(app.index('id("com.android.application")'), app.index('id("com.google.gms.google-services")'))
             self.assertIn("android.permission.POST_NOTIFICATIONS", manifest)
             self.assertTrue((android / "app" / "google-services.json").is_file())
 
@@ -74,6 +75,7 @@ class ConfigureFirebaseAndroidTests(unittest.TestCase):
             app = (android / "app" / "build.gradle").read_text()
             self.assertIn('id "com.google.gms.google-services" version "4.4.4" apply false', settings)
             self.assertIn('id "com.google.gms.google-services"', app)
+            self.assertLess(app.index('id "com.android.application"'), app.index('id "com.google.gms.google-services"'))
 
     def test_mismatched_package_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
