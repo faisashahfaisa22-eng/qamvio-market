@@ -10,6 +10,7 @@ import 'package:qamvio_core/auth_error_message.dart';
 import 'core/secure_auth_storage.dart';
 import 'core/delivery_pricing.dart';
 import 'state/cart_store.dart';
+import 'state/order_tracking.dart';
 import 'package:qamvio_core/password_policy.dart';
 
 Future<void> main() async {
@@ -1215,7 +1216,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,order_items(product_name,qty,unit_price,line_total)',
+          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at,note),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(status,picked_up_at,delivered_at)',
         )
         .eq('buyer_id', user.id)
         .order('placed_at', ascending: false)
@@ -1233,17 +1234,35 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     }
   }
 
-  String statusLabel(String status) => switch (status) {
-    'placed' => 'نوی فرمایش',
-    'accepted' => 'منل شوی',
-    'preparing' => 'چمتو کېږي',
-    'ready' => 'د لېږلو لپاره تیار',
-    'out_for_delivery' => 'په لاره کې',
-    'delivered' => 'تحویل شوی',
-    'cancelled' => 'لغوه شوی',
-    'refunded' => 'Refund شوی',
-    _ => status,
-  };
+  String statusLabel(String status) => buyerOrderStatusLabel(status);
+
+  Map<String, dynamic>? singleRelation(dynamic value) {
+    if (value is Map) return Map<String, dynamic>.from(value);
+    if (value is List && value.isNotEmpty && value.first is Map) {
+      return Map<String, dynamic>.from(value.first as Map);
+    }
+    return null;
+  }
+
+  Widget trackingInfoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(color: Colors.black54))),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.left,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget orderFilterChip(String value, String label) {
     return Padding(
@@ -1379,6 +1398,22 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                 final items = List<Map<String, dynamic>>.from(
                   (order['order_items'] as List?) ?? [],
                 );
+                final history = List<Map<String, dynamic>>.from(
+                  (order['order_status_history'] as List?) ?? [],
+                )..sort((a, b) {
+                    final left = DateTime.tryParse(a['at']?.toString() ?? '');
+                    final right = DateTime.tryParse(b['at']?.toString() ?? '');
+                    if (left == null || right == null) return 0;
+                    return left.compareTo(right);
+                  });
+                final payment = singleRelation(order['payments']);
+                final delivery = singleRelation(order['deliveries']);
+                final paymentMethod = payment?['method']?.toString() ??
+                    'cod';
+                final paymentStatus = payment?['status']?.toString() ??
+                    'pending';
+                final deliveryStatus = delivery?['status']?.toString() ??
+                    'assigned';
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
                   child: ExpansionTile(
@@ -1402,6 +1437,77 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                           'پته: ${order['delivery_province']}، ${order['delivery_district']}، ${order['delivery_street']}',
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'د پیسو او لېږد معلومات',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 6),
+                            trackingInfoRow(
+                              'د ورکړې طریقه',
+                              paymentMethod == 'cod'
+                                  ? 'نغدي د سپارلو پر مهال (COD)'
+                                  : paymentMethod,
+                            ),
+                            trackingInfoRow(
+                              'د پیسو حالت',
+                              buyerPaymentStatusLabel(paymentStatus),
+                            ),
+                            trackingInfoRow(
+                              'د لېږد حالت',
+                              buyerDeliveryStatusLabel(deliveryStatus),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'د فرمایش د حالت تاریخچه',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      if (history.isEmpty)
+                        const Text('د تعقیب تاریخچه لا نه ده ثبت شوې.')
+                      else
+                        ...history.map((entry) {
+                          final eventStatus = entry['status']?.toString() ?? '';
+                          final note = entry['note']?.toString() ?? '';
+                          final timestamp = buyerTrackingTimestamp(entry['at']);
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              eventStatus == status
+                                  ? Icons.radio_button_checked
+                                  : Icons.check_circle_outline,
+                              color: const Color(0xFF087A50),
+                            ),
+                            title: Text(statusLabel(eventStatus)),
+                            subtitle: note.isEmpty ? null : Text(note),
+                            trailing: timestamp.isEmpty
+                                ? null
+                                : Text(
+                                    timestamp,
+                                    textDirection: TextDirection.ltr,
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                          );
+                        }),
                       const SizedBox(height: 8),
                       if (status == 'placed' || status == 'accepted')
                         SizedBox(
