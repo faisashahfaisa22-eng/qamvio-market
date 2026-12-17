@@ -1304,6 +1304,11 @@ class SellerShell extends StatefulWidget {
 class _SellerShellState extends State<SellerShell> {
   int index = 0;
 
+  void setSelectedTab(int value) {
+    if (value < 0 || value > 5) return;
+    setState(() => index = value);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1377,78 +1382,160 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
         .select('id,status,total')
         .eq('shop_id', shopId);
     final products = List<Map<String, dynamic>>.from(productRows)
-        .where((p) => p['deleted_at'] == null)
-        .length;
+        .where((p) => p['deleted_at'] == null).length;
     final orders = List<Map<String, dynamic>>.from(orderRows);
-    final openOrders = orders
-        .where((o) => !['delivered', 'cancelled', 'refunded']
-            .contains(o['status']))
-        .length;
-    final sales = orders
-        .where((o) => o['status'] == 'delivered')
-        .fold<int>(0, (sum, o) => sum + ((o['total'] as num?)?.toInt() ?? 0));
+    final openOrders = orders.where((o) =>
+        !['delivered', 'cancelled', 'refunded'].contains(o['status'])).length;
+    final newOrders = orders.where((o) =>
+        ['placed', 'pending', 'new'].contains(o['status'])).length;
+    final delivered = orders.where((o) => o['status'] == 'delivered');
+    final sales = delivered.fold<int>(
+        0, (sum, o) => sum + ((o['total'] as num?)?.toInt() ?? 0));
     return {
       'products': products,
       'orders': orders.length,
       'open': openOrders,
+      'new': newOrders,
       'sales': sales,
     };
   }
 
+  Future<void> _refresh() async {
+    final next = loadSummary();
+    setState(() => summary = next);
+    try {
+      await next;
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
+    final shopName = widget.shop['name']?.toString() ?? 'زما دوکان';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('QAMVIO SELLER',
-            style: TextStyle(fontWeight: FontWeight.w900)),
+        titleSpacing: 18,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('QAMVIO SELLER',
+                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+            Text(shopName,
+                style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'تازه کول',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          IconButton(
+            tooltip: 'خبرتیاوې',
+            onPressed: () {},
+            icon: const Icon(Icons.notifications_none_rounded),
+          ),
+          const SizedBox(width: 6),
+        ],
       ),
       body: RefreshIndicator(
-        onRefresh: () async {
-          final next = loadSummary();
-          setState(() => summary = next);
-          try {
-            await next;
-          } catch (_) {
-            // FutureBuilder displays the request error.
-          }
-        },
+        onRefresh: _refresh,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: [
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: brandGreen,
+                gradient: const LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [Color(0xFF087A50), Color(0xFF075B40)],
+                ),
                 borderRadius: BorderRadius.circular(22),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('ښه راغلاست!',
-                      style: TextStyle(color: Colors.white70)),
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.shop['name']?.toString() ?? 'زما دوکان',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 23,
-                        fontWeight: FontWeight.bold),
+                boxShadow: [
+                  BoxShadow(
+                    color: brandGreen.withValues(alpha: .16),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
                   ),
-                  const SizedBox(height: 8),
-                  const Text('خپل محصولات او فرمایشونه دلته اداره کړه.',
-                      style: TextStyle(color: Colors.white)),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('ستړي مه شئ 👋',
+                            style: TextStyle(color: Colors.white70)),
+                        const SizedBox(height: 7),
+                        Text(shopName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 7),
+                        const Text('ستاسو د دوکان لنډ راپور او فعالیتونه',
+                            style: TextStyle(color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .16),
+                      borderRadius: BorderRadius.circular(17),
+                    ),
+                    child: const Icon(Icons.storefront_rounded,
+                        color: Colors.white, size: 30),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 22),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('د کاروبار لنډیز',
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                ),
+                TextButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.sync_rounded, size: 17),
+                  label: const Text('تازه کول'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             FutureBuilder<Map<String, int>>(
               future: summary,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Text('ډشبورډ لوډ نه شو: ${snapshot.error}');
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.cloud_off_rounded,
+                              color: Colors.orange, size: 30),
+                          const SizedBox(height: 8),
+                          const Text('معلومات اوس مهال نه لوډېږي.'),
+                          TextButton(
+                              onPressed: _refresh,
+                              child: const Text('بیا هڅه وکړه')),
+                        ],
+                      ),
+                    ),
+                  );
                 }
                 if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const Padding(
+                    padding: EdgeInsets.all(30),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
                 }
                 final data = snapshot.data!;
                 return Column(
@@ -1456,48 +1543,126 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
                     Row(
                       children: [
                         Expanded(
-                            child: StatCard(
-                                title: 'محصولات',
-                                value: '${data['products']}',
-                                icon: Icons.inventory_2_outlined)),
+                          child: _SellerMetricCard(
+                            title: 'ټول پلور',
+                            value: '${data['sales']} AFN',
+                            icon: Icons.payments_outlined,
+                            tint: const Color(0xFFE5F4EC),
+                          ),
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
-                            child: StatCard(
-                                title: 'ټول فرمایشونه',
-                                value: '${data['orders']}',
-                                icon: Icons.receipt_long_outlined)),
+                          child: _SellerMetricCard(
+                            title: 'ټول فرمایشونه',
+                            value: '${data['orders']}',
+                            icon: Icons.receipt_long_outlined,
+                            tint: const Color(0xFFE8F0FF),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
-                            child: StatCard(
-                                title: 'فعال فرمایشونه',
-                                value: '${data['open']}',
-                                icon: Icons.pending_actions_outlined)),
+                          child: _SellerMetricCard(
+                            title: 'نوي فرمایشونه',
+                            value: '${data['new']}',
+                            icon: Icons.notifications_active_outlined,
+                            tint: const Color(0xFFFFF2D9),
+                          ),
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
-                            child: StatCard(
-                                title: 'تحویل شوي پلور',
-                                value: '${data['sales']} AFN',
-                                icon: Icons.payments_outlined)),
+                          child: _SellerMetricCard(
+                            title: 'فعال فرمایشونه',
+                            value: '${data['open']}',
+                            icon: Icons.pending_actions_rounded,
+                            tint: const Color(0xFFF0EAFE),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _SellerMetricCard(
+                            title: 'محصولات',
+                            value: '${data['products']}',
+                            icon: Icons.inventory_2_outlined,
+                            tint: const Color(0xFFE4F5F5),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: _SellerMetricCard(
+                            title: 'پلورل شوي',
+                            value: 'د تحویل شوو فرمایشونو له مخې',
+                            icon: Icons.trending_up_rounded,
+                            tint: Color(0xFFFCE9EF),
+                            compact: true,
+                          ),
+                        ),
                       ],
                     ),
                   ],
                 );
               },
             ),
-            const SizedBox(height: 18),
-            const Text('یادونه',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-            const SizedBox(height: 8),
-            const Card(
-              child: ListTile(
-                leading: Icon(Icons.info_outline, color: brandGreen),
-                title: Text('د فرمایش Status یوازې په ټاکلي ترتیب بدل کړه.'),
-                subtitle: Text(
-                    'Placed → Accepted → Preparing → Ready. وروسته Delivery د Rider له خوا کېږي.'),
+            const SizedBox(height: 22),
+            const Text('چټک لاسرسی',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _SellerQuickAction(
+                    icon: Icons.receipt_long_rounded,
+                    label: 'فرمایشونه',
+                    onTap: () => _goToTab(1)),
+                _SellerQuickAction(
+                    icon: Icons.add_box_outlined,
+                    label: 'محصولات',
+                    onTap: () => _goToTab(2)),
+                _SellerQuickAction(
+                    icon: Icons.account_balance_wallet_outlined,
+                    label: 'والټ',
+                    onTap: () => _goToTab(3)),
+                _SellerQuickAction(
+                    icon: Icons.notifications_active_outlined,
+                    label: 'خبرتیاوې',
+                    onTap: () => _goToTab(4)),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFE6ECE8)),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.lightbulb_outline_rounded, color: brandGreen),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('د دوکان لارښود',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        SizedBox(height: 4),
+                        Text(
+                          'خپل محصولات او موجودي تازه وساته، فرمایشونه پر وخت تعقیب کړه او د خبرتیاوو اجازه فعاله پرېږده.',
+                          style: TextStyle(
+                              color: Colors.black54, height: 1.45),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -1505,35 +1670,103 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
       ),
     );
   }
+
+  void _goToTab(int tab) {
+    // The main navigation remains the single source of truth for page changes.
+    // Quick actions are wired through the nearest SellerShell state.
+    final shell = context.findAncestorStateOfType<_SellerShellState>();
+    shell?.setSelectedTab(tab);
+  }
 }
 
-class StatCard extends StatelessWidget {
-  const StatCard(
-      {super.key,
-      required this.title,
-      required this.value,
-      required this.icon});
+class _SellerMetricCard extends StatelessWidget {
+  const _SellerMetricCard({
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.tint,
+    this.compact = false,
+  });
+
   final String title;
   final String value;
   final IconData icon;
+  final Color tint;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: Colors.white,
+    return Container(
+      constraints: const BoxConstraints(minHeight: 116),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE6ECE8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+                color: tint, borderRadius: BorderRadius.circular(11)),
+            child: Icon(icon, color: brandGreen, size: 20),
+          ),
+          const SizedBox(height: 12),
+          Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: compact ? 12 : 21,
+                  fontWeight: FontWeight.w900)),
+          const SizedBox(height: 3),
+          Text(title,
+              style: const TextStyle(color: Colors.black54, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
+class _SellerQuickAction extends StatelessWidget {
+  const _SellerQuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: brandGreen, size: 25),
-            const SizedBox(height: 12),
-            Text(value,
-                style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            Text(title,
-                style: const TextStyle(color: Colors.black54, fontSize: 12)),
-          ],
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(15),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: const Color(0xFFE6ECE8)),
+            ),
+            child: Column(
+              children: [
+                Icon(icon, color: brandGreen, size: 23),
+                const SizedBox(height: 7),
+                Text(label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 11, fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
         ),
       ),
     );
