@@ -124,7 +124,7 @@ Deno.serve(async (request: Request) => {
   });
 
   const { data: secrets, error: secretsError } = await admin.rpc(
-    "qm_internal_get_push_secrets",
+    "internal_get_seller_push_secrets",
   );
   if (secretsError || !secrets) {
     console.error("Could not load QAMVIO push secrets from Vault");
