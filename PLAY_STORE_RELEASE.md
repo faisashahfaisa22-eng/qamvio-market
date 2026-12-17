@@ -8,10 +8,10 @@ This checklist covers the two Android apps in this repository. A successful CI b
 
 | App | Store title | Android application ID | Current version |
 |---|---|---|---|
-| Buyer | QAMVIO MARKET | `com.qamvio.qamvio_market` | `1.0.1+3` |
+| Buyer | QAMVIO MARKET | `com.qamvio.qamvio_market` | `1.0.2+4` |
 | Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.2+4` |
 
-The number after `+` is the Android version code (currently 3). Before uploading, confirm that version code 3 has not already been used in the corresponding Play Console app. Every later upload must use a higher version code.
+The number after `+` is the Android version code (currently 4 for both apps). Before uploading, confirm that version code 4 has not already been used in the corresponding Play Console app. Every later upload must use a higher version code.
 
 Both Android CI workflows pin `compileSdk` and `targetSdk` to API 36. Google Play requires new mobile apps and app updates submitted from 31 August 2026 to target Android 16 / API 36 or higher.
 
@@ -29,7 +29,7 @@ Both Android CI workflows pin `compileSdk` and `targetSdk` to API 36. Google Pla
 - [ ] **Data Safety form:** complete it separately for Buyer and Seller using the final app behavior and all SDK/provider data practices. Review the data categories below; they are a starting point, not a substitute for the Play Console declarations.
 - [ ] **Store graphics:** supply a QAMVIO-branded 512 × 512 app icon, a 1024 × 500 feature graphic, and clear phone screenshots for each app. The repository currently has no dedicated store-graphics directory.
 - [ ] **Play Console app setup:** complete app access instructions, app category, contact details, content rating, target audience, ads declaration, country availability, and required policy declarations.
-- [ ] **Push notifications:** add the Firebase service-account JSON to Supabase Vault as `qamvio_firebase_service_account_json`, then verify a new-order push on Seller devices in foreground, background, and terminated states. Confirm notification permission is granted and tokens are removed on sign-out.
+- [x] **Push backend setup:** Firebase service-account JSON is stored in Supabase Vault as `qamvio_firebase_service_account_json`; a controlled trigger-to-FCM smoke test was accepted by FCM (one device, zero failures). **Manual device acceptance remains:** verify the notification is displayed in foreground, background, and terminated states, and confirm token cleanup on sign-out.
 - [ ] **Physical-device acceptance:** install each signed APK on real Android devices and complete the Buyer and Seller test journeys below before promoting the AAB to production.
 - [ ] **Play App Signing:** enroll each app in Play App Signing and upload the matching signed AAB. Keep upload keystore backups and passwords in a secure password manager; never commit them to Git.
 
@@ -44,6 +44,7 @@ Review and confirm these against the final production build before submitting th
 - The Seller app lets the seller choose product photos and uploads them to Supabase Storage.
 - The Supabase project has public `product-media` and `shop-assets` buckets, and a private `delivery-proofs` bucket. Confirm the actual files and access patterns before describing them to users.
 - Authentication sessions are stored using the app's secure-storage integration.
+- Buyer order details show the recorded order-status timeline, Cash on Delivery method, payment collection state, and delivery milestone. This is status-based tracking; live GPS location is not currently implemented.
 - Buyer checkout currently uses Cash on Delivery.
 - The current Flutter dependency manifests do not list an advertising or analytics SDK. Re-check transitive dependencies and any later integrations before declaring that the apps contain no ads or analytics.
 
@@ -83,7 +84,8 @@ Backend provider: Supabase. The public app clients must use only the publishable
 2. Public privacy-policy and account-deletion URLs are configured above; verify both URLs are live after Edge Function deployment.
 3. Store graphics and final screenshots have not been added to the repository.
 4. The Supabase Security Advisor reports leaked-password protection disabled. The setting is available on Pro plan and above; on a Free plan, strengthen the minimum password length and character requirements as a fallback.
-5. The owner must confirm that version code 3 is unused in both Play Console apps.
+5. The owner must confirm that version code 4 is unused in both Play Console apps.
+6. Online payment providers are not configured; checkout is Cash on Delivery only. Live GPS rider tracking is not implemented; Buyer tracking is based on order status history and delivery milestones.
 
 ## Official policy references
 
