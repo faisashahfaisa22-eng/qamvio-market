@@ -1,5 +1,5 @@
 -- QAMVIO SELLER Firebase Cloud Messaging support.
--- Device tokens are private and are written only through authenticated RPCs.
+-- Device tokens are private and are written through authenticated, RLS-protected RPCs.
 
 create extension if not exists pg_net with schema extensions;
 
@@ -19,8 +19,46 @@ create index if not exists seller_push_tokens_user_id_idx
   on public.seller_push_tokens(user_id);
 
 alter table public.seller_push_tokens enable row level security;
-revoke all on table public.seller_push_tokens from anon, authenticated;
+revoke all on table public.seller_push_tokens from public, anon, authenticated;
+grant select, insert, update, delete on table public.seller_push_tokens to authenticated;
 grant all on table public.seller_push_tokens to service_role;
+
+drop policy if exists seller_push_tokens_select_own on public.seller_push_tokens;
+create policy seller_push_tokens_select_own
+  on public.seller_push_tokens for select to authenticated
+  using (user_id = auth.uid());
+
+drop policy if exists seller_push_tokens_insert_own on public.seller_push_tokens;
+create policy seller_push_tokens_insert_own
+  on public.seller_push_tokens for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.shops s
+      where s.id = shop_id
+        and s.owner_id = auth.uid()
+        and s.status = 'approved'
+    )
+  );
+
+drop policy if exists seller_push_tokens_update_own on public.seller_push_tokens;
+create policy seller_push_tokens_update_own
+  on public.seller_push_tokens for update to authenticated
+  using (user_id = auth.uid())
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.shops s
+      where s.id = shop_id
+        and s.owner_id = auth.uid()
+        and s.status = 'approved'
+    )
+  );
+
+drop policy if exists seller_push_tokens_delete_own on public.seller_push_tokens;
+create policy seller_push_tokens_delete_own
+  on public.seller_push_tokens for delete to authenticated
+  using (user_id = auth.uid());
 
 create or replace function public.qm_register_seller_push_token(
   p_shop_id uuid,
@@ -28,7 +66,6 @@ create or replace function public.qm_register_seller_push_token(
 )
 returns void
 language plpgsql
-security definer
 set search_path = ''
 as $$
 declare
@@ -41,16 +78,6 @@ begin
 
   if p_shop_id is null or length(v_token) < 20 or length(v_token) > 4096 then
     raise exception 'A valid shop and Firebase device token are required';
-  end if;
-
-  if not exists (
-    select 1
-    from public.shops s
-    where s.id = p_shop_id
-      and s.owner_id = v_user_id
-      and s.status = 'approved'
-  ) then
-    raise exception 'Approved seller shop not found for this account';
   end if;
 
   insert into public.seller_push_tokens (
@@ -77,7 +104,6 @@ create or replace function public.qm_unregister_seller_push_token(
 )
 returns void
 language plpgsql
-security definer
 set search_path = ''
 as $$
 declare
@@ -99,7 +125,6 @@ revoke all on function public.qm_unregister_seller_push_token(text)
 grant execute on function public.qm_unregister_seller_push_token(text)
   to authenticated;
 
--- Generate the webhook secret inside Vault; no plaintext secret is committed.
 do $$
 begin
   if not exists (
@@ -115,7 +140,7 @@ begin
 end;
 $$;
 
-create or replace function public.qm_internal_get_push_secrets()
+create or replace function public.internal_get_seller_push_secrets()
 returns jsonb
 language sql
 security definer
@@ -137,12 +162,14 @@ as $$
   );
 $$;
 
-revoke all on function public.qm_internal_get_push_secrets()
+revoke all on function public.internal_get_seller_push_secrets()
   from public, anon, authenticated;
-grant execute on function public.qm_internal_get_push_secrets()
+grant execute on function public.internal_get_seller_push_secrets()
   to service_role;
 
-create or replace function public.qm_dispatch_seller_push()
+drop function if exists public.qm_internal_get_push_secrets();
+
+create or replace function public.dispatch_seller_push()
 returns trigger
 language plpgsql
 security definer
@@ -152,6 +179,14 @@ declare
   v_webhook_secret text;
 begin
   if new.title <> 'New order received' then
+    return new;
+  end if;
+
+  if not exists (
+    select 1 from vault.decrypted_secrets
+    where name = 'qamvio_firebase_service_account_json'
+  ) then
+    raise warning 'QAMVIO Firebase service account is not configured; keeping this notification in-app only';
     return new;
   end if;
 
@@ -191,13 +226,14 @@ begin
 end;
 $$;
 
-revoke all on function public.qm_dispatch_seller_push()
+revoke all on function public.dispatch_seller_push()
   from public, anon, authenticated;
 
 drop trigger if exists qm_dispatch_seller_push_after_insert
   on public.notifications;
+drop function if exists public.qm_dispatch_seller_push();
 
 create trigger qm_dispatch_seller_push_after_insert
 after insert on public.notifications
 for each row
-execute function public.qm_dispatch_seller_push();
+execute function public.dispatch_seller_push();
