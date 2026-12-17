@@ -1,6 +1,6 @@
 # QAMVIO Google Play Release Readiness
 
-Last reviewed: 2026-12-16
+Last reviewed: 2026-12-17
 
 This checklist covers the two Android apps in this repository. A successful CI build is not the same as Play Store approval or a completed production launch.
 
@@ -11,7 +11,7 @@ This checklist covers the two Android apps in this repository. A successful CI b
 | Buyer | QAMVIO MARKET | `com.qamvio.qamvio_market` | `1.0.2+4` |
 | Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.3+5` |
 
-The number after `+` is the Android version code (currently 4 for both apps). Before uploading, confirm that version code 4 has not already been used in the corresponding Play Console app. Every later upload must use a higher version code.
+The number after `+` is the Android version code (Buyer: 4; Seller: 5). Before uploading, confirm that each version code has not already been used in its corresponding Play Console app. Every later upload must use a higher version code.
 
 Both Android CI workflows pin `compileSdk` and `targetSdk` to API 36. Google Play requires new mobile apps and app updates submitted from 31 August 2026 to target Android 16 / API 36 or higher.
 
