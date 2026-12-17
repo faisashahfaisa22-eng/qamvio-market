@@ -1,6 +1,6 @@
 # QAMVIO Google Play Release Readiness
 
-Last reviewed: 2026-12-16
+Last reviewed: 2026-12-17
 
 This checklist covers the two Android apps in this repository. A successful CI build is not the same as Play Store approval or a completed production launch.
 
@@ -9,9 +9,9 @@ This checklist covers the two Android apps in this repository. A successful CI b
 | App | Store title | Android application ID | Current version |
 |---|---|---|---|
 | Buyer | QAMVIO MARKET | `com.qamvio.qamvio_market` | `1.0.2+4` |
-| Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.2+4` |
+| Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.3+5` |
 
-The number after `+` is the Android version code (currently 4 for both apps). Before uploading, confirm that version code 4 has not already been used in the corresponding Play Console app. Every later upload must use a higher version code.
+The number after `+` is the Android version code (Buyer: 4; Seller: 5). Before uploading, confirm that each version code has not already been used in its corresponding Play Console app. Every later upload must use a higher version code.
 
 Both Android CI workflows pin `compileSdk` and `targetSdk` to API 36. Google Play requires new mobile apps and app updates submitted from 31 August 2026 to target Android 16 / API 36 or higher.
 
@@ -44,7 +44,8 @@ Review and confirm these against the final production build before submitting th
 - The Seller app lets the seller choose product photos and uploads them to Supabase Storage.
 - The Supabase project has public `product-media` and `shop-assets` buckets, and a private `delivery-proofs` bucket. Confirm the actual files and access patterns before describing them to users.
 - Authentication sessions are stored using the app's secure-storage integration.
-- Buyer order details show the recorded order-status timeline, Cash on Delivery method, payment collection state, and delivery milestone. This is status-based tracking; live GPS location is not currently implemented.
+- Buyer order details show the recorded order-status timeline, Cash on Delivery method, payment collection state, and delivery milestone.
+- Seller order push notifications display in Pashto. Foreground FCM messages also create a high-priority Android notification so they are visible while the Seller app is open. This is status-based tracking; live GPS location is not currently implemented.
 - Buyer checkout currently uses Cash on Delivery.
 - The current Flutter dependency manifests do not list an advertising or analytics SDK. Re-check transitive dependencies and any later integrations before declaring that the apps contain no ads or analytics.
 

@@ -52,6 +52,12 @@ jobs:
       - name: Pin Google Play target API level
         run: python3 "$GITHUB_WORKSPACE/tool/configure_android_api_level.py" "$GITHUB_WORKSPACE/seller_app/android"
 
+      - name: Enable Android core library desugaring for local notifications
+        run: python3 "$GITHUB_WORKSPACE/tool/configure_android_desugaring.py" "$GITHUB_WORKSPACE/seller_app/android"
+
+      - name: Test Android desugaring configuration helper
+        run: python3 "$GITHUB_WORKSPACE/tool/test_configure_android_desugaring.py"
+
       - name: Test Android API-level configuration helper
         run: python3 "$GITHUB_WORKSPACE/tool/test_configure_android_api_level.py"
 
