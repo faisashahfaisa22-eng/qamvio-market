@@ -1363,7 +1363,7 @@ class SellerOverviewScreen extends StatefulWidget {
 }
 
 class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
-  late Future<Map<String, int>> summary;
+  late Future<Map<String, dynamic>> summary;
 
   @override
   void initState() {
@@ -1371,7 +1371,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
     summary = loadSummary();
   }
 
-  Future<Map<String, int>> loadSummary() async {
+  Future<Map<String, dynamic>> loadSummary() async {
     final shopId = widget.shop['id'].toString();
     final productRows = await supabase
         .from('products')
@@ -1379,7 +1379,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
         .eq('shop_id', shopId);
     final orderRows = await supabase
         .from('orders')
-        .select('id,status,total')
+        .select('id,status,total,created_at')
         .eq('shop_id', shopId);
     final products = List<Map<String, dynamic>>.from(productRows)
         .where((p) => p['deleted_at'] == null).length;
@@ -1391,12 +1391,37 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
     final delivered = orders.where((o) => o['status'] == 'delivered');
     final sales = delivered.fold<int>(
         0, (sum, o) => sum + ((o['total'] as num?)?.toInt() ?? 0));
+    final now = DateTime.now();
+    final dailySales = List.generate(7, (index) {
+      final day = DateTime(now.year, now.month, now.day)
+          .subtract(Duration(days: 6 - index));
+      final dayOrders = orders.where((order) {
+        final raw = order['created_at']?.toString();
+        final date = raw == null ? null : DateTime.tryParse(raw)?.toLocal();
+        return date != null &&
+            date.year == day.year &&
+            date.month == day.month &&
+            date.day == day.day;
+      }).toList();
+      final daySales = dayOrders
+          .where((o) => o['status'] == 'delivered')
+          .fold<int>(0, (sum, o) =>
+              sum + ((o['total'] as num?)?.toInt() ?? 0));
+      final hasOpenOrder = dayOrders.any((o) =>
+          !['delivered', 'cancelled', 'refunded'].contains(o['status']));
+      return {
+        'label': ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'][day.weekday % 7],
+        'sales': daySales,
+        'hasOpenOrder': hasOpenOrder,
+      };
+    });
     return {
       'products': products,
       'orders': orders.length,
       'open': openOrders,
       'new': newOrders,
       'sales': sales,
+      'dailySales': dailySales,
     };
   }
 
@@ -1510,7 +1535,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            FutureBuilder<Map<String, int>>(
+            FutureBuilder<Map<String, dynamic>>(
               future: summary,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
@@ -1582,6 +1607,11 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 18),
+                    _SellerSalesChart(
+                      days: List<Map<String, dynamic>>.from(
+                          data['dailySales'] as List),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -1677,6 +1707,102 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
     final shell = context.findAncestorStateOfType<_SellerShellState>();
     shell?.setSelectedTab(tab);
   }
+}
+
+
+class _SellerSalesChart extends StatelessWidget {
+  const _SellerSalesChart({required this.days});
+  final List<Map<String, dynamic>> days;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxSales = days.fold<int>(
+        0, (max, day) => (day['sales'] as int) > max ? day['sales'] as int : max);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE6ECE8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('د پلور ګراف',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          const Row(
+            children: [
+              _ChartLegend(color: Color(0xFF9AA3A0), label: 'پلور'),
+              SizedBox(width: 16),
+              _ChartLegend(color: Color(0xFFFFC928), label: 'فعال فرمایش'),
+            ],
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 132,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: days.map((day) {
+                final sales = day['sales'] as int;
+                final active = day['hasOpenOrder'] as bool;
+                final fraction = maxSales == 0 ? 0.0 : sales / maxSales;
+                final height = 12.0 + (fraction * 82.0);
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Container(
+                          height: height,
+                          decoration: BoxDecoration(
+                            color: active
+                                ? const Color(0xFFFFC928)
+                                : const Color(0xFF9AA3A0),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(day['label'].toString(),
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.black54)),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'خړ رنګ د پلور لپاره دی؛ که په هماغه ورځ فعال فرمایش وي، ستن ژېړېږي.',
+            style: TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChartLegend extends StatelessWidget {
+  const _ChartLegend({required this.color, required this.label});
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 9,
+            height: 9,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(label, style: const TextStyle(fontSize: 11)),
+        ],
+      );
 }
 
 class _SellerMetricCard extends StatelessWidget {
