@@ -21,20 +21,20 @@ def _insert_into_plugins(source: str, statement: str, plugin_id: str, label: str
     if match is None:
         raise ValueError(f"Could not find a plugins block in {label}")
     indent = match.group(1) + "    "
-    return source[:match.end()] + "\\n" + indent + statement + source[match.end():]
+    return source[:match.end()] + "\n" + indent + statement + source[match.end():]
 
 
 def _insert_after_android_plugin(source: str, statement: str, label: str) -> str:
     if "com.google.gms.google-services" in source:
         return source
     pattern = re.compile(
-        r"""(?m)^([ \\t]*)id(?:\\(|[ \\t]+)["']com\\.android\\.application["']\\)?[ \\t]*$"""
+        r"""(?m)^([ \t]*)id(?:\(|[ \t]+)["']com\.android\.application["']\)?[ \t]*$"""
     )
     match = pattern.search(source)
     if match is None:
         raise ValueError(f"Could not find the com.android.application plugin in {label}")
     indent = match.group(1)
-    return source[:match.end()] + "\\n" + indent + "    " + statement + source[match.end():]
+    return source[:match.end()] + "\n" + indent + "    " + statement + source[match.end():]
 
 
 def configure_firebase_android(android_dir: Path) -> None:
