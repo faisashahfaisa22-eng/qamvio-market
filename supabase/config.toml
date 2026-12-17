@@ -6,3 +6,6 @@ port = 55432
 
 [functions.qamvio-account-deletion]
 verify_jwt = false
+
+[functions.send-seller-push]
+verify_jwt = false

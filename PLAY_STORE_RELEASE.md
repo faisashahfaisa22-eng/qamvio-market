@@ -9,7 +9,7 @@ This checklist covers the two Android apps in this repository. A successful CI b
 | App | Store title | Android application ID | Current version |
 |---|---|---|---|
 | Buyer | QAMVIO MARKET | `com.qamvio.qamvio_market` | `1.0.1+3` |
-| Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.1+3` |
+| Seller | QAMVIO SELLER | `com.qamvio.qamvio_seller` | `1.0.2+4` |
 
 The number after `+` is the Android version code (currently 3). Before uploading, confirm that version code 3 has not already been used in the corresponding Play Console app. Every later upload must use a higher version code.
 
@@ -29,6 +29,7 @@ Both Android CI workflows pin `compileSdk` and `targetSdk` to API 36. Google Pla
 - [ ] **Data Safety form:** complete it separately for Buyer and Seller using the final app behavior and all SDK/provider data practices. Review the data categories below; they are a starting point, not a substitute for the Play Console declarations.
 - [ ] **Store graphics:** supply a QAMVIO-branded 512 × 512 app icon, a 1024 × 500 feature graphic, and clear phone screenshots for each app. The repository currently has no dedicated store-graphics directory.
 - [ ] **Play Console app setup:** complete app access instructions, app category, contact details, content rating, target audience, ads declaration, country availability, and required policy declarations.
+- [ ] **Push notifications:** add the Firebase service-account JSON to Supabase Vault as `qamvio_firebase_service_account_json`, then verify a new-order push on Seller devices in foreground, background, and terminated states. Confirm notification permission is granted and tokens are removed on sign-out.
 - [ ] **Physical-device acceptance:** install each signed APK on real Android devices and complete the Buyer and Seller test journeys below before promoting the AAB to production.
 - [ ] **Play App Signing:** enroll each app in Play App Signing and upload the matching signed AAB. Keep upload keystore backups and passwords in a secure password manager; never commit them to Git.
 
@@ -38,7 +39,7 @@ Review and confirm these against the final production build before submitting th
 
 - Both apps create email/password accounts and use email verification and password recovery.
 - Buyer flows use account/profile details, phone number, delivery addresses, cart/checkout, orders, and in-app notifications.
-- Seller flows use account details, shop information, product/catalog data, inventory, product photos, order fulfilment, wallet history, and payout requests.
+- Seller flows use account details, shop information, product/catalog data, inventory, product photos, order fulfilment, wallet history, and payout requests. The Seller app also registers an Android Firebase Cloud Messaging device token to deliver order alerts; review this device identifier in the Data Safety declaration.
 - Seller order screens show the buyer's name and delivery address; the Seller app README states that the buyer's phone number is not exposed to sellers.
 - The Seller app lets the seller choose product photos and uploads them to Supabase Storage.
 - The Supabase project has public `product-media` and `shop-assets` buckets, and a private `delivery-proofs` bucket. Confirm the actual files and access patterns before describing them to users.
