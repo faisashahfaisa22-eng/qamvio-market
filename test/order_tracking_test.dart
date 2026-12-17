@@ -15,7 +15,14 @@ void main() {
     });
 
     test('maps delivery states to Pashto labels', () {
-      expect(buyerDeliveryStatusLabel('assigned'), 'ډرایور ته سپارل شوی');
+      expect(
+        buyerDeliveryStatusLabel('assigned'),
+        'د ډرایور ټاکل کېدو ته انتظار',
+      );
+      expect(
+        buyerDeliveryStatusLabel('assigned', riderAssigned: true),
+        'ډرایور ته سپارل شوی',
+      );
       expect(buyerDeliveryStatusLabel('picked_up'), 'له دوکان څخه اخیستل شوی');
       expect(buyerDeliveryStatusLabel('delivered'), 'تحویل شوی');
     });
