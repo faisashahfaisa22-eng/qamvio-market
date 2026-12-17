@@ -12,6 +12,7 @@ import 'package:qamvio_core/password_policy.dart';
 import 'features/wallet/wallet_snapshot.dart';
 import 'core/order_workflow.dart';
 import 'core/seller_push_notifications.dart';
+import 'core/seller_notification_copy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -2950,13 +2951,13 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
                       color: brandGreen,
                     ),
                     title: Text(
-                      item['title'].toString(),
+                      sellerNotificationTitle(item['title']),
                       style: TextStyle(
                           fontWeight:
                               read ? FontWeight.normal : FontWeight.bold),
                     ),
                     subtitle: Text(
-                        '${item['body']}\n${item['created_at']}'),
+                        '${sellerNotificationBody(item['body'])}\n${item['created_at']}'),
                     isThreeLine: true,
                     trailing: read
                         ? null
