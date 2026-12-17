@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "204485724312",
+    "project_id": "qamvio",
+    "storage_bucket": "qamvio.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:204485724312:android:ecf209990169803070e8ed",
+        "android_client_info": {
+          "package_name": "com.qamvio.qamvio_seller"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBNFKZpt3Z_ri-A0s7Y2w8CdcW4hswSKyQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
