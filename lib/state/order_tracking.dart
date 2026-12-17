@@ -18,13 +18,19 @@ String buyerPaymentStatusLabel(String status) => switch (status) {
   _ => status,
 };
 
-String buyerDeliveryStatusLabel(String status) => switch (status) {
-  'assigned' => 'ډرایور ته سپارل شوی',
-  'picked_up' => 'له دوکان څخه اخیستل شوی',
-  'delivered' => 'تحویل شوی',
-  'failed' => 'د لېږد هڅه ناکامه شوه',
-  _ => status,
-};
+String buyerDeliveryStatusLabel(
+  String status, {
+  bool riderAssigned = false,
+}) =>
+    switch (status) {
+      'assigned' => riderAssigned
+          ? 'ډرایور ته سپارل شوی'
+          : 'د ډرایور ټاکل کېدو ته انتظار',
+      'picked_up' => 'له دوکان څخه اخیستل شوی',
+      'delivered' => 'تحویل شوی',
+      'failed' => 'د لېږد هڅه ناکامه شوه',
+      _ => 'د لېږد معلومات نشته',
+    };
 
 String buyerTrackingTimestamp(Object? value) {
   final parsed = DateTime.tryParse(value?.toString() ?? '');
