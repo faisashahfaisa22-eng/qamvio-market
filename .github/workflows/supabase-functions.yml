@@ -7,12 +7,14 @@ on:
       - 'PLAY_STORE_RELEASE.md'
       - 'supabase/config.toml'
       - 'supabase/functions/qamvio-account-deletion/**'
+      - 'supabase/functions/send-seller-push/**'
       - 'supabase/migrations/**'
       - '.github/workflows/supabase-functions.yml'
   push:
     branches: [main]
     paths:
       - 'supabase/functions/qamvio-account-deletion/**'
+      - 'supabase/functions/send-seller-push/**'
       - 'supabase/migrations/**'
       - '.github/workflows/supabase-functions.yml'
   workflow_dispatch:
@@ -35,3 +37,6 @@ jobs:
 
       - name: Type-check account deletion function
         run: deno check supabase/functions/qamvio-account-deletion/index.ts
+
+      - name: Type-check Seller push notification function
+        run: deno check supabase/functions/send-seller-push/index.ts
