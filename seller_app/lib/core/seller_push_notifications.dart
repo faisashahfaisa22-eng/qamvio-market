@@ -231,7 +231,7 @@ class SellerPushNotifications {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(body.isEmpty ? title : '$title\\n$body'),
+          content: Text(body.isEmpty ? title : '$title\n$body'),
           duration: const Duration(seconds: 6),
         ),
       );
