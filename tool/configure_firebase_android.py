@@ -71,10 +71,9 @@ def configure_firebase_android(android_dir: Path) -> None:
     settings_file.write_text(settings_source, encoding="utf-8")
 
     app_source = app_gradle_file.read_text(encoding="utf-8")
-    app_source = _insert_into_plugins(
+    app_source = _insert_after_android_plugin(
         app_source,
         app_statement,
-        "com.google.gms.google-services",
         str(app_gradle_file),
     )
     app_gradle_file.write_text(app_source, encoding="utf-8")
