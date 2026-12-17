@@ -46,6 +46,9 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.qamvio --project-name qamvio_seller .
 
+      - name: Configure Firebase Cloud Messaging
+        run: python3 "$GITHUB_WORKSPACE/tool/configure_firebase_android.py" "$GITHUB_WORKSPACE/seller_app/android"
+
       - name: Pin Google Play target API level
         run: python3 "$GITHUB_WORKSPACE/tool/configure_android_api_level.py" "$GITHUB_WORKSPACE/seller_app/android"
 
