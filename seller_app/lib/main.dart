@@ -11,9 +11,11 @@ import 'core/secure_auth_storage.dart';
 import 'package:qamvio_core/password_policy.dart';
 import 'features/wallet/wallet_snapshot.dart';
 import 'core/order_workflow.dart';
+import 'core/seller_push_notifications.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SellerPushNotifications.initializeFirebase();
   try {
     await Supabase.initialize(
       url: AppConfig.supabaseUrl,
@@ -58,6 +60,7 @@ class QamvioSellerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'QAMVIO SELLER',
+      scaffoldMessengerKey: SellerPushNotifications.scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -272,6 +275,7 @@ Future<void> requestAccountDeletion(BuildContext context, String appName) async 
 
 Future<void> signOutWithFeedback(BuildContext context) async {
   try {
+    await SellerPushNotifications.unregister(supabase);
     await supabase.auth.signOut();
   } catch (_) {
     if (context.mounted) {
@@ -601,6 +605,7 @@ class _SellerPasswordRecoveryScreenState
       error = null;
     });
     try {
+      await SellerPushNotifications.unregister(supabase);
       await supabase.auth.signOut();
     } catch (_) {
       if (mounted) {
@@ -628,6 +633,7 @@ class _SellerPasswordRecoveryScreenState
         error = null;
       });
       try {
+        await SellerPushNotifications.unregister(supabase);
         await supabase.auth.signOut();
       } catch (_) {
         if (mounted) {
@@ -1296,6 +1302,17 @@ class SellerShell extends StatefulWidget {
 
 class _SellerShellState extends State<SellerShell> {
   int index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      SellerPushNotifications.registerForSeller(
+        supabase: supabase,
+        shopId: widget.shop['id'].toString(),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
