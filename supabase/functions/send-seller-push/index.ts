@@ -223,18 +223,27 @@ Deno.serve(async (request: Request) => {
           message: {
             token: tokenRow.fcm_token,
             notification: {
-              title: String(record.title),
-              body: bodyText,
+              title: "نوی فرمایش راغی",
+              body: orderNumber
+                ? "یو نوی فرمایش ثبت شو. د فرمایش شمېره: " + orderNumber
+                : "تاسو ته یو نوی فرمایش راغلی دی.",
             },
             data: {
               type: "new_order",
+              title: "نوی فرمایش راغی",
+              body: orderNumber
+                ? "یو نوی فرمایش ثبت شو. د فرمایش شمېره: " + orderNumber
+                : "تاسو ته یو نوی فرمایش راغلی دی.",
               notification_id: String(record.id),
               user_id: String(record.user_id),
               order_no: orderNumber,
             },
             android: {
               priority: "HIGH",
-              notification: { sound: "default" },
+              notification: {
+                sound: "default",
+                channel_id: "qamvio_seller_orders",
+              },
             },
           },
         }),
