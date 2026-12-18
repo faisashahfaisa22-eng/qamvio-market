@@ -11,6 +11,7 @@ import 'core/secure_auth_storage.dart';
 import 'core/delivery_pricing.dart';
 import 'state/cart_store.dart';
 import 'state/order_tracking.dart';
+import 'widgets/buyer_delivery_otp_card.dart';
 import 'package:qamvio_core/password_policy.dart';
 
 Future<void> main() async {
@@ -1473,6 +1474,15 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                           ],
                         ),
                       ),
+                      if (delivery != null &&
+                          deliveryStatus == 'picked_up' &&
+                          delivery?['id'] != null) ...[
+                        const SizedBox(height: 12),
+                        BuyerDeliveryOtpCard(
+                          deliveryId: delivery!['id'].toString(),
+                          deliveryStatus: deliveryStatus,
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Text(
                         'د فرمایش د حالت تاریخچه',
