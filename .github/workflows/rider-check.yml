@@ -19,7 +19,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter create --platforms=android --org com.qamvio --project-name qamvio_rider .
-      - run: flutter build apk --debug --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+      - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
         with:
           name: qamvio-rider-debug-apk
