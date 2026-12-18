@@ -2192,7 +2192,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
   final weight = TextEditingController(text: '0');
   String unit = 'piece';
   String? categoryId;
-  XFile? image;
+  List<XFile> images = [];
+  String? draftProductId;
+  int uploadedCount = 0;
   bool busy = false;
   String? error;
   List<Map<String, dynamic>> categories = [];
@@ -2219,21 +2221,22 @@ class _AddProductDialogState extends State<AddProductDialog> {
   }
 
   Future<void> chooseImage() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 85,
-      maxWidth: 1600,
-    );
-    if (picked != null && mounted) setState(() => image = picked);
+    final picked = await ImagePicker().pickMultiImage(imageQuality: 85, maxWidth: 1600);
+    if (picked.isNotEmpty && mounted) setState(() => images = picked);
   }
 
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
+    if (images.length < 5) {
+      setState(() => error = 'لږ تر لږه پنځه عکسونه انتخاب کړه.');
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
     });
     try {
+      if (draftProductId == null) {
       final inserted = await supabase
           .from('products')
           .insert({
@@ -2245,11 +2248,12 @@ class _AddProductDialogState extends State<AddProductDialog> {
             'price': int.parse(price.text.trim()),
             'stock_qty': 0,
             'weight_kg': double.tryParse(weight.text.trim()) ?? 0,
-            'is_listed': true,
+            'is_listed': false,
           })
           .select('id')
           .single();
-      final productId = inserted['id'].toString();
+      draftProductId = inserted['id'].toString();
+      final productId = draftProductId!;
 
       final initialStock = double.tryParse(stock.text.trim()) ?? 0;
       if (initialStock > 0) {
@@ -2260,35 +2264,25 @@ class _AddProductDialogState extends State<AddProductDialog> {
         });
       }
 
-      if (image != null) {
-        try {
-          final isPng = image!.name.toLowerCase().endsWith('.png');
-          final extension = isPng ? 'png' : 'jpg';
-          final contentType = isPng ? 'image/png' : 'image/jpeg';
-          final path =
-              '${widget.shopId}/$productId/${DateTime.now().microsecondsSinceEpoch}.$extension';
-          await supabase.storage.from('product-media').uploadBinary(
-                path,
-                await image!.readAsBytes(),
-                fileOptions: FileOptions(
-                  contentType: contentType,
-                  upsert: false,
-                ),
-              );
-          final publicUrl =
-              supabase.storage.from('product-media').getPublicUrl(path);
-          await supabase.from('product_images').insert({
-            'product_id': productId,
-            'url': publicUrl,
-            'sort_order': 0,
-          });
-        } catch (_) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('محصول ثبت شو، خو انځور اپلوډ نه شو.')));
-          }
-        }
       }
+      final productId = draftProductId!;
+      for (var i = uploadedCount; i < images.length; i++) {
+        final image = images[i];
+        final isPng = image.name.toLowerCase().endsWith('.png');
+        final extension = isPng ? 'png' : 'jpg';
+        final path = '${widget.shopId}/$productId/${DateTime.now().microsecondsSinceEpoch}_$i.$extension';
+        await supabase.storage.from('product-media').uploadBinary(
+          path, await image.readAsBytes(),
+          fileOptions: FileOptions(contentType: isPng ? 'image/png' : 'image/jpeg', upsert: false),
+        );
+        await supabase.from('product_images').insert({
+          'product_id': productId,
+          'url': supabase.storage.from('product-media').getPublicUrl(path),
+          'sort_order': i,
+        });
+        uploadedCount = i + 1;
+      }
+      await supabase.from('products').update({'is_listed': true}).eq('id', productId);
 
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -2412,11 +2406,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
                 ],
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  onPressed: busy ? null : chooseImage,
+                  onPressed: busy || draftProductId != null ? null : chooseImage,
                   icon: const Icon(Icons.add_photo_alternate_outlined),
-                  label: Text(image == null
-                      ? 'د محصول انځور انتخاب کړه'
-                      : 'انځور انتخاب شو'),
+                  label: Text('عکسونه: ${images.length} / 5 (لږ تر لږه)'),
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
