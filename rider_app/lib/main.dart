@@ -41,6 +41,13 @@ class _RiderHomeState extends State<RiderHome> {
     if (mounted) setState(() => offers = List<dynamic>.from(available as List));
   }
   Future<void> refresh() => run(load);
+  Future<void> callCustomer(dynamic job) async {
+    final phone = (job['buyer_phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+    if (phone.isEmpty) throw StateError('Customer phone unavailable.');
+    if (!await launchUrl(Uri(scheme: 'tel', path: phone), mode: LaunchMode.externalApplication)) {
+      throw StateError('Could not open phone dialer.');
+    }
+  }
   Future<void> navigate(dynamic job) async {
     final lat = double.tryParse(job['lat'].toString());
     final lng = double.tryParse(job['lng'].toString());
@@ -75,7 +82,7 @@ class _RiderHomeState extends State<RiderHome> {
         for (final offer in offers.where((o) => !dismissed.contains(o['order_id'].toString()))) Card(child: ListTile(title: Text('Order ${offer['order_no']}'), subtitle: Text('${offer['district']} · ${offer['delivery_fee']} AFN delivery fee'), trailing: Wrap(spacing: 4, children: [IconButton(tooltip: 'Dismiss', onPressed: busy ? null : () => setState(() => dismissed.add(offer['order_id'].toString())), icon: const Icon(Icons.close)), FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_claim_job', params: {'p_order_id': offer['order_id']}); await load(); }), child: const Text('Accept'))]))),
         const Text('Assigned deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         if (jobs.isEmpty) const Text('No assigned deliveries'),
-        for (final job in jobs) Card(child: Column(children: [ListTile(title: Text('Order ${job['order_no']}'), subtitle: Text([job['delivery_status'], job['buyer_name'], job['buyer_phone'], job['province'], job['district'], job['street']].where((v) => v != null).join('\n')), trailing: job['delivery_status'] == 'assigned' && job['cod_to_collect'] == 0 ? FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_update_delivery', params: {'p_delivery_id': job['delivery_id'], 'p_new_status': 'picked_up'}); await load(); }), child: const Text('Picked up')) : null), if (job['lat'] != null && job['lng'] != null) TextButton.icon(onPressed: busy ? null : () => run(() => navigate(job)), icon: const Icon(Icons.navigation), label: const Text('Navigate to customer'))])),
+        for (final job in jobs) Card(child: Column(children: [ListTile(title: Text('Order ${job['order_no']}'), subtitle: Text([job['delivery_status'], job['buyer_name'], job['buyer_phone'], job['province'], job['district'], job['street']].where((v) => v != null).join('\n')), trailing: job['delivery_status'] == 'assigned' && job['cod_to_collect'] == 0 ? FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_update_delivery', params: {'p_delivery_id': job['delivery_id'], 'p_new_status': 'picked_up'}); await load(); }), child: const Text('Picked up')) : null), if ((job['buyer_phone'] ?? '').toString().isNotEmpty) TextButton.icon(onPressed: busy ? null : () => run(() => callCustomer(job)), icon: const Icon(Icons.phone), label: const Text('Call customer')), if (job['lat'] != null && job['lng'] != null) TextButton.icon(onPressed: busy ? null : () => run(() => navigate(job)), icon: const Icon(Icons.navigation), label: const Text('Navigate to customer'))])),
       ]
     ])));
   }
