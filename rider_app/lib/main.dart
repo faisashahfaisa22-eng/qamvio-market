@@ -16,6 +16,7 @@ class _RiderHomeState extends State<RiderHome> {
   final db = Supabase.instance.client;
   final email = TextEditingController(), password = TextEditingController();
   List<dynamic> jobs = [];
+  List<dynamic> offers = [];
   bool busy = false;
   String? error;
   @override
@@ -31,6 +32,8 @@ class _RiderHomeState extends State<RiderHome> {
   Future<void> load() async {
     final result = await db.rpc('qm_rider_order_details_v2');
     if (mounted) setState(() => jobs = List<dynamic>.from(result as List));
+    final available = await db.rpc('qm_rider_available_jobs');
+    if (mounted) setState(() => offers = List<dynamic>.from(available as List));
   }
   Future<void> refresh() => run(load);
   @override
@@ -52,6 +55,8 @@ class _RiderHomeState extends State<RiderHome> {
           OutlinedButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_set_availability', params: {'p_is_available': false}); await load(); }), child: const Text('Go offline')),
           IconButton(onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
         ]),
+        const Text('Available deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        for (final offer in offers) Card(child: ListTile(title: Text('Order ${offer['order_no']}'), subtitle: Text('${offer['district']} · ${offer['delivery_fee']} AFN delivery fee'), trailing: FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_claim_job', params: {'p_order_id': offer['order_id']}); await load(); }), child: const Text('Accept')))),
         const Text('Assigned deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         if (jobs.isEmpty) const Text('No assigned deliveries'),
         for (final job in jobs) Card(child: ListTile(title: Text('Order ${job['order_no']}'), subtitle: Text('${job['delivery_status']}'), trailing: job['delivery_status'] == 'assigned' && job['cod_to_collect'] == 0 ? FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_update_delivery', params: {'p_delivery_id': job['delivery_id'], 'p_new_status': 'picked_up'}); await load(); }), child: const Text('Picked up')) : null)),
