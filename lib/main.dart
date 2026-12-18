@@ -1476,10 +1476,10 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                       ),
                       if (delivery != null &&
                           deliveryStatus == 'picked_up' &&
-                          delivery?['id'] != null) ...[
+                          delivery['id'] != null) ...[
                         const SizedBox(height: 12),
                         BuyerDeliveryOtpCard(
-                          deliveryId: delivery!['id'].toString(),
+                          deliveryId: delivery['id'].toString(),
                           deliveryStatus: deliveryStatus,
                         ),
                       ],
