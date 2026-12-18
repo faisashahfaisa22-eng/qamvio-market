@@ -759,19 +759,44 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       child: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(16, 17, 16, 17),
           decoration: BoxDecoration(
-            color: const Color(0xFF176B52), borderRadius: BorderRadius.circular(20)),
-          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('ښه راغلاست!', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.bold)),
-            Text('د خپلې خوښې محصولات په اسانۍ ومومئ.', style: TextStyle(color: Colors.white)),
+            gradient: const LinearGradient(
+              colors: [Color(0xFF176B52), Color(0xFF25866A)],
+              begin: Alignment.topRight, end: Alignment.bottomLeft),
+            borderRadius: BorderRadius.circular(18)),
+          child: const Row(children: [
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('ښه راغلاست!', style: TextStyle(
+                  color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+                SizedBox(height: 5),
+                Text('ښه انتخابونه، مناسب قیمتونه.', style: TextStyle(color: Colors.white70)),
+              ])),
+            Icon(Icons.shopping_bag_outlined, color: Colors.white, size: 38),
           ]),
         ),
-        const SizedBox(height: 16),
-        TextField(onChanged: (v) => setState(() => search = v.toLowerCase().trim()),
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'محصول ولټوئ...')),
-        const SizedBox(height: 20),
-        Text('کټګورۍ', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 14),
+        TextField(
+          onChanged: (v) => setState(() => search = v.toLowerCase().trim()),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search, color: Color(0xFF176B52)),
+            hintText: 'د محصول نوم ولټوئ...',
+            filled: true, fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xFFE7ECE9))),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xFFE7ECE9))),
+          )),
+        const SizedBox(height: 19),
+        Row(children: [
+          Text('کټګورۍ', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+          const Spacer(),
+          const Text('د خوښې برخه وټاکئ', style: TextStyle(fontSize: 11, color: Colors.black45)),
+        ]),
         SizedBox(height: 54, child: FutureBuilder(
           future: categories,
           builder: (context, snap) {
@@ -786,7 +811,7 @@ class _HomeScreenState extends State<HomeScreen> {
           },
         )),
         const SizedBox(height: 16),
-        Text('نوي محصولات', style: Theme.of(context).textTheme.titleLarge),
+        Row(children: [Text('محصولات', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)), const Spacer(), const Text('ستاسو لپاره', style: TextStyle(fontSize: 11, color: Colors.black45))]),
         const SizedBox(height: 10),
         FutureBuilder(
           future: products,
