@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS qamvio_private.delivery_otp_state (
 
 ALTER TABLE qamvio_private.delivery_otp_state ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON qamvio_private.delivery_otp_state FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON SCHEMA qamvio_private FROM anon, authenticated;
+-- Keep existing schema USAGE grants: public invoker RPC wrappers call private SECURITY DEFINER functions.
 
 CREATE OR REPLACE FUNCTION qamvio_private.delivery_otp_code(
   p_delivery_id uuid,

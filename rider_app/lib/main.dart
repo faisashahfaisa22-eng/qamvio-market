@@ -66,10 +66,35 @@ class _RiderHomeState extends State<RiderHome> {
     controller.dispose();
     if (otp == null || otp.isEmpty || !mounted) return;
     final deliveryId = job['delivery_id']?.toString();
-    final cod = int.tryParse(job['cod_to_collect']?.toString() ?? '');
-    if (deliveryId == null || cod == null) {
+    final expectedCod = int.tryParse(job['cod_to_collect']?.toString() ?? '');
+    if (deliveryId == null || expectedCod == null) {
       throw StateError('د فرمایش یا COD معلومات نشته.');
     }
+    final codController = TextEditingController(text: expectedCod.toString());
+    final codText = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('د نغدو پیسو تایید'),
+        content: TextField(
+          controller: codController,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: 'واقعاً ترلاسه شوې پیسې',
+            helperText: 'تمه شوې اندازه: $expectedCod',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('بېرته')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, codController.text.trim()),
+              child: const Text('پیسې تایید کړه')),
+        ],
+      ),
+    );
+    codController.dispose();
+    final cod = int.tryParse(codText ?? '');
+    if (cod == null || cod < 0 || !mounted) return;
     await run(() async {
       final result = await db.rpc('qm_rider_complete_delivery', params: {
         'p_delivery_id': deliveryId,
