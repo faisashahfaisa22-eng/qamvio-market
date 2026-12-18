@@ -44,7 +44,21 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.38.9'
           cache: true
+
+      - name: Configure Gradle dependency repositories
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/qamvio-repositories.gradle <<'EOF'
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          EOF
 
       - name: Generate Android project
         run: flutter create --platforms=android --org com.qamvio --project-name qamvio_market .
