@@ -711,6 +711,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late Future<List<Map<String, dynamic>>> products;
   late Future<List<Map<String, dynamic>>> categories;
   String search = '';
+  String? selectedCategoryId;
 
   Future<List<Map<String, dynamic>>> loadProducts() async {
     final rows = await supabase.from('products')
@@ -804,10 +805,27 @@ class _HomeScreenState extends State<HomeScreen> {
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             if (snap.data!.isEmpty) return const Center(child: Text('کټګورۍ لا نه دي اضافه شوي'));
             return ListView(scrollDirection: Axis.horizontal,
-              children: snap.data!.map((c) => Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: Chip(label: Text(categoryName(c))),
-              )).toList());
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: ChoiceChip(
+                    label: const Text('ټول'),
+                    selected: selectedCategoryId == null,
+                    onSelected: (_) => setState(() => selectedCategoryId = null),
+                    selectedColor: const Color(0xFFDDEFE8),
+                  ),
+                ),
+                ...snap.data!.map((category) => Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: ChoiceChip(
+                    label: Text(categoryName(category)),
+                    selected: selectedCategoryId == category['id'].toString(),
+                    onSelected: (_) => setState(() =>
+                      selectedCategoryId = category['id'].toString()),
+                    selectedColor: const Color(0xFFDDEFE8),
+                  ),
+                )),
+              ]);
           },
         )),
         const SizedBox(height: 16),
@@ -819,10 +837,14 @@ class _HomeScreenState extends State<HomeScreen> {
             if (snap.hasError) return Text('د محصولاتو لوستل ناکام شول: ${snap.error}');
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             final list = snap.data!.where((p) =>
-              p['name'].toString().toLowerCase().contains(search)).toList();
-            if (list.isEmpty) return const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('محصولات لا نه دي اضافه شوي.', textAlign: TextAlign.center));
+              p['name'].toString().toLowerCase().contains(search) &&
+              (selectedCategoryId == null ||
+                p['category_id']?.toString() == selectedCategoryId)).toList();
+            if (list.isEmpty) return Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(search.isNotEmpty || selectedCategoryId != null
+                ? 'ستاسو د لټون لپاره محصول ونه موندل شو.'
+                : 'محصولات لا نه دي اضافه شوي.', textAlign: TextAlign.center));
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: List.generate(2, (column) => Expanded(
