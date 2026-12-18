@@ -711,6 +711,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late Future<List<Map<String, dynamic>>> products;
   late Future<List<Map<String, dynamic>>> categories;
   String search = '';
+  String? selectedCategoryId;
 
   Future<List<Map<String, dynamic>>> loadProducts() async {
     final rows = await supabase.from('products')
@@ -759,19 +760,44 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       child: ListView(padding: const EdgeInsets.all(16), children: [
         Container(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(16, 17, 16, 17),
           decoration: BoxDecoration(
-            color: const Color(0xFF176B52), borderRadius: BorderRadius.circular(20)),
-          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('ښه راغلاست!', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.bold)),
-            Text('د خپلې خوښې محصولات په اسانۍ ومومئ.', style: TextStyle(color: Colors.white)),
+            gradient: const LinearGradient(
+              colors: [Color(0xFF176B52), Color(0xFF25866A)],
+              begin: Alignment.topRight, end: Alignment.bottomLeft),
+            borderRadius: BorderRadius.circular(18)),
+          child: const Row(children: [
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('ښه راغلاست!', style: TextStyle(
+                  color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+                SizedBox(height: 5),
+                Text('ښه انتخابونه، مناسب قیمتونه.', style: TextStyle(color: Colors.white70)),
+              ])),
+            Icon(Icons.shopping_bag_outlined, color: Colors.white, size: 38),
           ]),
         ),
-        const SizedBox(height: 16),
-        TextField(onChanged: (v) => setState(() => search = v.toLowerCase().trim()),
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'محصول ولټوئ...')),
-        const SizedBox(height: 20),
-        Text('کټګورۍ', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 14),
+        TextField(
+          onChanged: (v) => setState(() => search = v.toLowerCase().trim()),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search, color: Color(0xFF176B52)),
+            hintText: 'د محصول نوم ولټوئ...',
+            filled: true, fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xFFE7ECE9))),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xFFE7ECE9))),
+          )),
+        const SizedBox(height: 19),
+        Row(children: [
+          Text('کټګورۍ', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+          const Spacer(),
+          const Text('د خوښې برخه وټاکئ', style: TextStyle(fontSize: 11, color: Colors.black45)),
+        ]),
         SizedBox(height: 54, child: FutureBuilder(
           future: categories,
           builder: (context, snap) {
@@ -779,14 +805,31 @@ class _HomeScreenState extends State<HomeScreen> {
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             if (snap.data!.isEmpty) return const Center(child: Text('کټګورۍ لا نه دي اضافه شوي'));
             return ListView(scrollDirection: Axis.horizontal,
-              children: snap.data!.map((c) => Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: Chip(label: Text(categoryName(c))),
-              )).toList());
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: ChoiceChip(
+                    label: const Text('ټول'),
+                    selected: selectedCategoryId == null,
+                    onSelected: (_) => setState(() => selectedCategoryId = null),
+                    selectedColor: const Color(0xFFDDEFE8),
+                  ),
+                ),
+                ...snap.data!.map((category) => Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: ChoiceChip(
+                    label: Text(categoryName(category)),
+                    selected: selectedCategoryId == category['id'].toString(),
+                    onSelected: (_) => setState(() =>
+                      selectedCategoryId = category['id'].toString()),
+                    selectedColor: const Color(0xFFDDEFE8),
+                  ),
+                )),
+              ]);
           },
         )),
         const SizedBox(height: 16),
-        Text('نوي محصولات', style: Theme.of(context).textTheme.titleLarge),
+        Row(children: [Text('محصولات', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)), const Spacer(), const Text('ستاسو لپاره', style: TextStyle(fontSize: 11, color: Colors.black45))]),
         const SizedBox(height: 10),
         FutureBuilder(
           future: products,
@@ -794,16 +837,32 @@ class _HomeScreenState extends State<HomeScreen> {
             if (snap.hasError) return Text('د محصولاتو لوستل ناکام شول: ${snap.error}');
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             final list = snap.data!.where((p) =>
-              p['name'].toString().toLowerCase().contains(search)).toList();
-            if (list.isEmpty) return const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('محصولات لا نه دي اضافه شوي.', textAlign: TextAlign.center));
-            return GridView.builder(
-              shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-              itemCount: list.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2, childAspectRatio: .72, crossAxisSpacing: 12, mainAxisSpacing: 12),
-              itemBuilder: (context, i) => ProductCard(product: list[i]));
+              p['name'].toString().toLowerCase().contains(search) &&
+              (selectedCategoryId == null ||
+                p['category_id']?.toString() == selectedCategoryId)).toList();
+            if (list.isEmpty) return Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(search.isNotEmpty || selectedCategoryId != null
+                ? 'ستاسو د لټون لپاره محصول ونه موندل شو.'
+                : 'محصولات لا نه دي اضافه شوي.', textAlign: TextAlign.center));
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: List.generate(2, (column) => Expanded(
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    end: column == 0 ? 8 : 0),
+                  child: Column(
+                    children: [
+                      for (var i = column; i < list.length; i += 2)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: ProductCard(product: list[i]),
+                        ),
+                    ],
+                  ),
+                ),
+              )),
+            );
           },
         ),
       ]),
@@ -815,32 +874,92 @@ class ProductCard extends StatelessWidget {
   const ProductCard({super.key, required this.product});
   final Map<String, dynamic> product;
 
+  List<String> get images {
+    final rows = product['product_images'];
+    if (rows is! List) return [];
+    return rows.whereType<Map>().map((row) => row['url']?.toString() ?? '')
+        .where((url) => url.isNotEmpty).toList();
+  }
+
+  void addToCart(BuildContext context) {
+    final ok = context.read<CartStore>().add(product);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(ok ? 'ټوکرۍ ته اضافه شو' : 'په یوه Order کې د یوه دوکان محصولات اخیستل کېږي')));
+  }
+
+  Widget photo(String url, {int? cacheWidth}) => Image.network(
+    url, fit: BoxFit.contain, width: double.infinity, cacheWidth: cacheWidth,
+    errorBuilder: (_, __, ___) => const SizedBox(height: 140,
+      child: Center(child: Icon(Icons.image_not_supported_outlined))),
+    loadingBuilder: (context, child, progress) => progress == null ? child :
+      const SizedBox(height: 140, child: Center(child: CircularProgressIndicator())),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final imgs = product['product_images'];
-    final image = imgs is List && imgs.isNotEmpty ? imgs.first['url']?.toString() : null;
-    final stock = (product['stock_qty'] as num?)?.toInt() ?? 0;
+    final photos = images;
+    final stock = (product['stock_qty'] as num?)?.toDouble() ?? 0;
+    final description = product['description']?.toString().trim() ?? '';
+    final name = product['name'].toString();
+    final unit = product['unit']?.toString() ?? '';
     return Card(
-      clipBehavior: Clip.antiAlias, color: Colors.white, elevation: 0,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(child: image == null
-          ? const Icon(Icons.shopping_bag_outlined, size: 48)
-          : Image.network(image, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported))),
-        Padding(padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
-          child: Text(product['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis)),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Text('${product['price']} AFN',
-            style: const TextStyle(color: Color(0xFF176B52), fontWeight: FontWeight.bold))),
-        Align(alignment: AlignmentDirectional.centerEnd,
-          child: IconButton(
-            onPressed: stock <= 0 ? null : () {
-              final ok = context.read<CartStore>().add(product);
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(ok ? 'ټوکرۍ ته اضافه شو' : 'په یوه Order کې د یوه دوکان محصولات اخیستل کېږي')));
-            },
-            icon: const Icon(Icons.add_shopping_cart))),
-      ]),
+      margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias,
+      color: Colors.white, elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+          builder: (context) => Scaffold(
+            appBar: AppBar(title: Text(name, maxLines: 1)),
+            body: ListView(padding: const EdgeInsets.all(16), children: [
+              if (photos.isNotEmpty)
+                SizedBox(height: 320, child: PageView(
+                  children: photos.map((url) => InteractiveViewer(
+                    child: photo(url))).toList())),
+              if (photos.length > 1)
+                Text('${photos.length} عکسونه • د نورو لپاره ښوی کړئ'),
+              const SizedBox(height: 16),
+              Text(name, style: Theme.of(context).textTheme.titleLarge),
+              Text('${product['price']} AFN', style: const TextStyle(
+                fontSize: 24, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              Text(stock > 0 ? 'موجود: $stock $unit' : 'موجود نه دی'),
+              const SizedBox(height: 16),
+              const Text('د محصول تفصیل', style: TextStyle(fontWeight: FontWeight.bold)),
+              Text(description.isEmpty ? 'تفصیل نه دی ثبت شوی' : description),
+              const SizedBox(height: 20),
+              FilledButton.icon(onPressed: stock > 0 ? () => addToCart(context) : null,
+                icon: const Icon(Icons.add_shopping_cart), label: const Text('ټوکرۍ ته اضافه کړه')),
+            ]),
+          ))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ColoredBox(color: const Color(0xFFF7F7F7),
+            child: photos.isEmpty
+              ? const SizedBox(height: 150, child: Icon(Icons.shopping_bag_outlined, size: 48))
+              : LayoutBuilder(builder: (context, constraints) => ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 100, maxHeight: 260),
+                  child: photo(photos.first, cacheWidth:
+                    (constraints.maxWidth * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(1, 1200).toInt()),
+                ))),
+          Padding(padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 4),
+              Text('${product['price']} AFN', style: const TextStyle(
+                color: Color(0xFF176B52), fontSize: 20, fontWeight: FontWeight.w900)),
+              if (description.isNotEmpty)
+                Text(description, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+              const SizedBox(height: 4),
+              Text(stock > 0 ? 'موجود • $unit' : 'موجود نه دی',
+                style: TextStyle(fontSize: 12, color: stock > 0 ? const Color(0xFF176B52) : Colors.black54)),
+              Align(alignment: AlignmentDirectional.centerEnd,
+                child: IconButton(tooltip: 'ټوکرۍ ته اضافه کړه',
+                  onPressed: stock > 0 ? () => addToCart(context) : null,
+                  icon: const Icon(Icons.add_shopping_cart))),
+            ])),
+        ]),
+      ),
     );
   }
 }
