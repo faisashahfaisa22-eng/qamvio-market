@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(url: const String.fromEnvironment('SUPABASE_URL'), anonKey: const String.fromEnvironment('SUPABASE_ANON_KEY'));
+  runApp(MaterialApp(debugShowCheckedModeBanner: false, theme: ThemeData(colorSchemeSeed: const Color(0xff176b52), useMaterial3: true), home: const RiderHome()));
+}
+
+class RiderHome extends StatefulWidget {
+  const RiderHome({super.key});
+  @override
+  State<RiderHome> createState() => _RiderHomeState();
+}
+class _RiderHomeState extends State<RiderHome> {
+  final db = Supabase.instance.client;
+  final email = TextEditingController(), password = TextEditingController();
+  List<dynamic> jobs = [];
+  bool busy = false;
+  String? error;
+  @override
+  void initState() { super.initState(); if (db.auth.currentSession != null) refresh(); }
+  @override
+  void dispose() { email.dispose(); password.dispose(); super.dispose(); }
+  Future<void> run(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() { busy = true; error = null; });
+    try { await action(); } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> load() async {
+    final result = await db.rpc('qm_rider_order_details_v2');
+    if (mounted) setState(() => jobs = List<dynamic>.from(result as List));
+  }
+  Future<void> refresh() => run(load);
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = db.auth.currentSession != null;
+    return Scaffold(appBar: AppBar(title: const Text('QAMVIO RIDER'), actions: [
+      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await db.auth.signOut(); jobs = []; }), icon: const Icon(Icons.logout))
+    ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
+      if (busy) const LinearProgressIndicator(),
+      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (!signedIn) ...[
+        TextField(controller: email, decoration: const InputDecoration(labelText: 'Email')),
+        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
+        FilledButton(onPressed: busy ? null : () => run(() async { await db.auth.signInWithPassword(email: email.text.trim(), password: password.text); await load(); }), child: const Text('Login')),
+        const Text('An administrator must approve your rider account.'),
+      ] else ...[
+        Wrap(spacing: 8, children: [
+          FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_set_availability', params: {'p_is_available': true}); await load(); }), child: const Text('Go online')),
+          OutlinedButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_set_availability', params: {'p_is_available': false}); await load(); }), child: const Text('Go offline')),
+          IconButton(onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
+        ]),
+        const Text('Assigned deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        if (jobs.isEmpty) const Text('No assigned deliveries'),
+        for (final job in jobs) Card(child: ListTile(title: Text('Order ${job['order_no']}'), subtitle: Text('${job['delivery_status']}'), trailing: job['delivery_status'] == 'assigned' && job['cod_to_collect'] == 0 ? FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_update_delivery', params: {'p_delivery_id': job['delivery_id'], 'p_new_status': 'picked_up'}); await load(); }), child: const Text('Picked up')) : null)),
+      ]
+    ])));
+  }
+}
