@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -18,11 +19,13 @@ class _RiderHomeState extends State<RiderHome> {
   List<dynamic> jobs = [];
   List<dynamic> offers = [];
   bool busy = false;
+  Timer? polling;
+  final dismissed = <String>{};
   String? error;
   @override
-  void initState() { super.initState(); if (db.auth.currentSession != null) refresh(); }
+  void initState() { super.initState(); if (db.auth.currentSession != null) refresh(); polling = Timer.periodic(const Duration(seconds: 20), (_) { if (mounted && db.auth.currentSession != null && !busy) refresh(); }); }
   @override
-  void dispose() { email.dispose(); password.dispose(); super.dispose(); }
+  void dispose() { polling?.cancel(); email.dispose(); password.dispose(); super.dispose(); }
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
     setState(() { busy = true; error = null; });
@@ -40,7 +43,7 @@ class _RiderHomeState extends State<RiderHome> {
   Widget build(BuildContext context) {
     final signedIn = db.auth.currentSession != null;
     return Scaffold(appBar: AppBar(title: const Text('QAMVIO RIDER'), actions: [
-      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await db.auth.signOut(); jobs = []; }), icon: const Icon(Icons.logout))
+      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await db.auth.signOut(); jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
     ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -56,10 +59,10 @@ class _RiderHomeState extends State<RiderHome> {
           IconButton(onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
         ]),
         const Text('Available deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-        for (final offer in offers) Card(child: ListTile(title: Text('Order ${offer['order_no']}'), subtitle: Text('${offer['district']} · ${offer['delivery_fee']} AFN delivery fee'), trailing: FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_claim_job', params: {'p_order_id': offer['order_id']}); await load(); }), child: const Text('Accept')))),
+        for (final offer in offers.where((o) => !dismissed.contains(o['order_id'].toString()))) Card(child: ListTile(title: Text('Order ${offer['order_no']}'), subtitle: Text('${offer['district']} · ${offer['delivery_fee']} AFN delivery fee'), trailing: Wrap(spacing: 4, children: [IconButton(tooltip: 'Dismiss', onPressed: busy ? null : () => setState(() => dismissed.add(offer['order_id'].toString())), icon: const Icon(Icons.close)), FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_claim_job', params: {'p_order_id': offer['order_id']}); await load(); }), child: const Text('Accept'))]))),
         const Text('Assigned deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         if (jobs.isEmpty) const Text('No assigned deliveries'),
-        for (final job in jobs) Card(child: ListTile(title: Text('Order ${job['order_no']}'), subtitle: Text('${job['delivery_status']}'), trailing: job['delivery_status'] == 'assigned' && job['cod_to_collect'] == 0 ? FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_update_delivery', params: {'p_delivery_id': job['delivery_id'], 'p_new_status': 'picked_up'}); await load(); }), child: const Text('Picked up')) : null)),
+        for (final job in jobs) Card(child: ListTile(title: Text('Order ${job['order_no']}'), subtitle: Text([job['delivery_status'], job['buyer_name'], job['buyer_phone'], job['province'], job['district'], job['street']].where((v) => v != null).join('\n')), trailing: job['delivery_status'] == 'assigned' && job['cod_to_collect'] == 0 ? FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_update_delivery', params: {'p_delivery_id': job['delivery_id'], 'p_new_status': 'picked_up'}); await load(); }), child: const Text('Picked up')) : null)),
       ]
     ])));
   }
