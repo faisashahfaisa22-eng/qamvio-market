@@ -124,3 +124,25 @@ The regression suite in `supabase/tests/rider_delivery_otp_guard.sql`
 contains 8 catalog/permission assertions. It has not been executed in this
 change; CI must provide the actual result. These assertions do not replace
 end-to-end OTP behavior tests.
+
+## 2026-12-18 — OTP database implementation added to PR
+
+A Vault-backed HMAC-derived six-digit OTP workflow has been added to the
+feature branch. The Buyer can retrieve or rate-limited regenerate an OTP only
+for their own active out-for-delivery order. The Rider completion RPC checks
+the assigned Rider, order state, expiry, five-attempt cap, OTP, exact COD
+amount, and optional Rider-owned proof before atomically completing delivery
+and writing existing wallet/payment/history/notification records. Admin reset
+requires a reason and writes the existing Admin audit log. Delivery
+reassignment, failure, and completion invalidate the code.
+
+OTP material is not stored as plaintext or as a standalone offline-verifiable
+hash. A random per-delivery nonce is stored in a private RLS-enabled table;
+the six-digit code is derived using HMAC and a high-entropy secret held in
+Supabase Vault. Vault must be enabled in local and target Supabase environments.
+
+The migration and 16 structural/permission pgTAP assertions have been added
+to the feature PR. They have **not yet been executed**. End-to-end behavioral
+tests with isolated Buyer/Rider/Admin sessions and concurrent completion
+are still required before production rollout. The legacy completion RPC
+remains fail-closed until the new migration is applied.
