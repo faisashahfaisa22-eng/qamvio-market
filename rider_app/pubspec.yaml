@@ -1,0 +1,12 @@
+name: qamvio_rider
+description: QAMVIO Rider
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  supabase_flutter: 2.9.1
+flutter:
+  uses-material-design: true
