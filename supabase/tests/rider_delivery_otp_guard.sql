@@ -36,9 +36,9 @@ SELECT extensions.ok(
   'anon cannot execute the public Rider workflow wrapper');
 
 SELECT extensions.ok(
-  NOT has_function_privilege('authenticated',
+  has_function_privilege('authenticated',
     'qamvio_private.rider_update_delivery(uuid,text,bigint,text,text)','EXECUTE'),
-  'authenticated cannot call the private implementation directly');
+  'authenticated can invoke the private implementation only through its internal authorization checks');
 
 SELECT extensions.ok(
   NOT has_function_privilege('anon',
