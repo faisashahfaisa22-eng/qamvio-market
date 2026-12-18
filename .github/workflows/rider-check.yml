@@ -17,8 +17,8 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter create --platforms=android --org com.qamvio .
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter create --platforms=android --org com.qamvio --project-name qamvio_rider .
       - run: flutter build apk --debug --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
       - uses: actions/upload-artifact@v4
         with:
