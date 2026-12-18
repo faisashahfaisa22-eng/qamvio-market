@@ -1,7 +1,7 @@
 -- Structural and privilege regression tests for Rider OTP database RPCs.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT extensions.plan(16);
+SELECT extensions.plan(17);
 
 SELECT extensions.ok(to_regclass('qamvio_private.delivery_otp_state') IS NOT NULL,
  'private OTP state table exists');
@@ -11,6 +11,9 @@ SELECT extensions.ok(NOT has_table_privilege('authenticated','qamvio_private.del
  'authenticated cannot read private OTP state');
 SELECT extensions.ok(NOT has_table_privilege('anon','qamvio_private.delivery_otp_state','SELECT'),
  'anon cannot read private OTP state');
+
+SELECT extensions.ok(has_schema_privilege('authenticated','qamvio_private','USAGE'),
+ 'authenticated retains schema usage for public invoker RPC wrappers');
 
 SELECT extensions.ok(to_regprocedure('public.qm_buyer_get_delivery_otp(uuid)') IS NOT NULL,
  'Buyer OTP retrieval RPC exists');
