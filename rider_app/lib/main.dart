@@ -26,13 +26,38 @@ class _RiderHomeState extends State<RiderHome> {
   bool busy = false;
   bool riderReady = false;
   bool needsApproval = false;
+  bool isOnline = false;
+  bool isBusyOnDelivery = false;
   Timer? polling;
   final dismissed = <String>{};
   String? error;
   @override
-  void initState() { super.initState(); if (db.auth.currentSession != null) refresh(); polling = Timer.periodic(const Duration(seconds: 20), (_) { if (mounted && db.auth.currentSession != null && !busy && !needsApproval) refresh(); }); }
+  void initState() {
+    super.initState();
+    if (db.auth.currentSession != null) refresh();
+    polling = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted || db.auth.currentSession == null || !riderReady || needsApproval) return;
+      sendHeartbeat();
+      if (!busy) refresh();
+    });
+  }
   @override
-  void dispose() { polling?.cancel(); email.dispose(); password.dispose(); super.dispose(); }
+  void dispose() {
+    polling?.cancel();
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> sendHeartbeat() async {
+    if (!riderReady || db.auth.currentSession == null) return;
+    try {
+      await db.rpc('qm_rider_heartbeat');
+    } catch (_) {
+      // A failed heartbeat is reflected as Offline by the Admin dashboard
+      // once the 90-second presence window expires.
+    }
+  }
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
     setState(() { busy = true; error = null; });
@@ -55,6 +80,11 @@ class _RiderHomeState extends State<RiderHome> {
     // An admin can read all order details. Check rider eligibility first.
     try {
       final uid = db.auth.currentUser!.id;
+      // Refresh presence before loading offers so a returning online Rider
+      // can re-establish a fresh heartbeat after reopening the app.
+      await db.rpc('qm_rider_heartbeat');
+      final presenceResult = await db.rpc('qm_rider_get_presence');
+      final presence = Map<String, dynamic>.from(presenceResult as Map);
       final available = await db.rpc('qm_rider_available_jobs');
       final admin = await db.rpc('qm_is_admin');
       if (admin is! bool) throw StateError('د حساب اجازه معلومه نه شوه.');
@@ -79,6 +109,8 @@ class _RiderHomeState extends State<RiderHome> {
       setState(() {
         riderReady = true;
         needsApproval = false;
+        isOnline = presence['is_available'] == true;
+        isBusyOnDelivery = presence['has_active_delivery'] == true;
         jobs = activeJobs(result, allowed);
         offers = List<dynamic>.from(available as List);
       });
@@ -86,6 +118,8 @@ class _RiderHomeState extends State<RiderHome> {
       if (!mounted) return;
       setState(() {
         riderReady = false;
+        isOnline = false;
+        isBusyOnDelivery = false;
         jobs = [];
         offers = [];
         needsApproval = e.message.contains('Active rider account required') ||
@@ -189,17 +223,53 @@ class _RiderHomeState extends State<RiderHome> {
         MarketBanner(title: 'د سپارلو چارې', icon: Icons.delivery_dining,
           subtitle: 'روان فرمایشونه: ${jobs.length}     موجود: ${visible.length}'),
         const SizedBox(height: 18),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton.icon(icon: const Icon(Icons.bolt_rounded),
-            onPressed: busy ? null : () => run(() async {
-              await db.rpc('qm_rider_set_availability', params: {'p_is_available': true});
-              await load();
-            }), label: const Text('آنلاین شه')),
-          OutlinedButton(onPressed: busy ? null : () => run(() async {
-            await db.rpc('qm_rider_set_availability', params: {'p_is_available': false});
-            await load();
-          }), child: const Text('افلاین شه')),
-          IconButton(tooltip: 'تازه کړه', onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Chip(
+            avatar: Icon(
+              isBusyOnDelivery
+                  ? Icons.delivery_dining
+                  : isOnline
+                      ? Icons.circle
+                      : Icons.circle_outlined,
+              color: isBusyOnDelivery
+                  ? Colors.orange
+                  : isOnline
+                      ? Colors.green
+                      : Theme.of(context).colorScheme.outline,
+              size: 16,
+            ),
+            label: Text(
+              isBusyOnDelivery
+                  ? 'په فرمایش بوخت'
+                  : isOnline
+                      ? 'آنلاین'
+                      : 'افلاین',
+            ),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.bolt_rounded),
+            onPressed: busy || isOnline || isBusyOnDelivery
+                ? null
+                : () => run(() async {
+                    await db.rpc('qm_rider_set_availability', params: {'p_is_available': true});
+                    await load();
+                  }),
+            label: const Text('آنلاین شه'),
+          ),
+          OutlinedButton(
+            onPressed: busy || !isOnline
+                ? null
+                : () => run(() async {
+                    await db.rpc('qm_rider_set_availability', params: {'p_is_available': false});
+                    await load();
+                  }),
+            child: const Text('افلاین شه'),
+          ),
+          IconButton(
+            tooltip: 'تازه کړه',
+            onPressed: busy ? null : refresh,
+            icon: const Icon(Icons.refresh),
+          ),
         ]),
         const SizedBox(height: 22),
         Text('زما روان فرمایشونه', style: Theme.of(context).textTheme.titleLarge),
