@@ -212,7 +212,7 @@ BEGIN
   JOIN public.orders o ON o.id=d.order_id
   WHERE d.rider_id IS NULL
     AND d.status='assigned'
-    AND o.status='ready'
+    AND o.status = 'ready'
     AND o.delivery_zone_id=v_rider.zone_id
   ORDER BY o.placed_at ASC;
 END;
@@ -271,7 +271,7 @@ BEGIN
   IF NOT FOUND OR v_order.status<>'ready' THEN
     RAISE EXCEPTION 'Only ready orders can be claimed';
   END IF;
-  IF v_order.delivery_zone_id<>v_rider.zone_id THEN
+  IF v_order.delivery_zone_id <> v_rider.zone_id THEN
     RAISE EXCEPTION 'Order is outside your assigned delivery zone';
   END IF;
 
@@ -298,7 +298,7 @@ BEGIN
   WHERE id=v_delivery.id;
 
   UPDATE public.riders
-  SET is_available=false,
+  SET is_available = false,
       last_seen_at=now()
   WHERE user_id=auth.uid();
 
