@@ -1,5 +1,6 @@
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -2145,7 +2146,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
   final weight = TextEditingController(text: '0');
   String unit = 'piece';
   String? categoryId;
-  XFile? image;
+  List<XFile> images = [];
   bool busy = false;
   String? error;
   List<Map<String, dynamic>> categories = [];
@@ -2171,13 +2172,19 @@ class _AddProductDialogState extends State<AddProductDialog> {
     }
   }
 
-  Future<void> chooseImage() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
+  Future<void> chooseImages() async {
+    final picked = await ImagePicker().pickMultiImage(
       imageQuality: 85,
       maxWidth: 1600,
     );
-    if (picked != null && mounted) setState(() => image = picked);
+    if (picked.isNotEmpty && mounted) {
+      setState(() => images = picked.take(6).toList());
+      if (picked.length > 6) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('یوازې ۶ انځورونه انتخابېدای شي.'),
+        ));
+      }
+    }
   }
 
   Future<void> save() async {
@@ -2213,16 +2220,26 @@ class _AddProductDialogState extends State<AddProductDialog> {
         });
       }
 
-      if (image != null) {
+      var failedImageUploads = 0;
+      for (var index = 0; index < images.length; index++) {
+        final selected = images[index];
         try {
-          final isPng = image!.name.toLowerCase().endsWith('.png');
-          final extension = isPng ? 'png' : 'jpg';
-          final contentType = isPng ? 'image/png' : 'image/jpeg';
+          final lowerName = selected.name.toLowerCase();
+          final extension = lowerName.endsWith('.png')
+              ? 'png'
+              : lowerName.endsWith('.webp')
+                  ? 'webp'
+                  : 'jpg';
+          final contentType = extension == 'png'
+              ? 'image/png'
+              : extension == 'webp'
+                  ? 'image/webp'
+                  : 'image/jpeg';
           final path =
-              '${widget.shopId}/$productId/${DateTime.now().microsecondsSinceEpoch}.$extension';
+              '${widget.shopId}/$productId/${DateTime.now().microsecondsSinceEpoch}_$index.$extension';
           await supabase.storage.from('product-media').uploadBinary(
                 path,
-                await image!.readAsBytes(),
+                await selected.readAsBytes(),
                 fileOptions: FileOptions(
                   contentType: contentType,
                   upsert: false,
@@ -2233,14 +2250,18 @@ class _AddProductDialogState extends State<AddProductDialog> {
           await supabase.from('product_images').insert({
             'product_id': productId,
             'url': publicUrl,
-            'sort_order': 0,
+            'sort_order': index,
           });
         } catch (_) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('محصول ثبت شو، خو انځور اپلوډ نه شو.')));
-          }
+          failedImageUploads++;
         }
+      }
+      if (failedImageUploads > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+            'محصول ثبت شو، خو $failedImageUploads انځورونه اپلوډ نه شول.',
+          ),
+        ));
       }
 
       if (mounted) Navigator.pop(context, true);
@@ -2365,12 +2386,72 @@ class _AddProductDialogState extends State<AddProductDialog> {
                 ],
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  onPressed: busy ? null : chooseImage,
+                  onPressed: busy ? null : chooseImages,
                   icon: const Icon(Icons.add_photo_alternate_outlined),
-                  label: Text(image == null
-                      ? 'د محصول انځور انتخاب کړه'
-                      : 'انځور انتخاب شو'),
+                  label: Text(images.isEmpty
+                      ? 'تر ۶ پورې د محصول انځورونه انتخاب کړه'
+                      : '${images.length} انځورونه انتخاب شوي'),
                 ),
+                const SizedBox(height: 6),
+                const Text(
+                  'یو اصلي انځور او تر پنځو نورو انځورونو پورې اضافه کولای شې.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12),
+                ),
+                if (images.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 76,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: images.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, index) => Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.file(
+                              File(images[index].path),
+                              width: 76,
+                              height: 76,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          Positioned(
+                            top: 2,
+                            left: 2,
+                            child: InkWell(
+                              onTap: busy
+                                  ? null
+                                  : () => setState(() => images.removeAt(index)),
+                              child: const CircleAvatar(
+                                radius: 11,
+                                backgroundColor: Colors.black54,
+                                child: Icon(Icons.close,
+                                    size: 14, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                          if (index == 0)
+                            const Positioned(
+                              bottom: 0,
+                              right: 0,
+                              left: 0,
+                              child: ColoredBox(
+                                color: Colors.black54,
+                                child: Text(
+                                  'اصلي',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: Colors.white, fontSize: 10),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(error!, style: const TextStyle(color: Colors.red)),
