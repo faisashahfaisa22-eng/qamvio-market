@@ -245,7 +245,14 @@ BEGIN
   END IF;
   IF v_s.expires_at <= now() THEN RETURN 'otp_expired'; END IF;
   IF v_s.attempts >= 5 THEN RETURN 'otp_locked'; END IF;
-  IF p_otp IS NULL OR p_otp !~ '^[0-9]{6}
+  IF p_otp IS NULL OR p_otp !~ '^[0-9]{6}$' THEN
+    UPDATE qamvio_private.delivery_otp_state
+    SET attempts=least(attempts+1,5)
+    WHERE delivery_id=p_delivery_id;
+    RETURN CASE WHEN v_s.attempts+1 >= 5 THEN 'otp_locked' ELSE 'otp_invalid' END;
+  END IF;
+  v_expected := qamvio_private.delivery_otp_code(p_delivery_id,v_s.nonce);
+  IF p_otp <> v_expected THEN
     UPDATE qamvio_private.delivery_otp_state
     SET attempts=least(attempts+1,5)
     WHERE delivery_id=p_delivery_id;
