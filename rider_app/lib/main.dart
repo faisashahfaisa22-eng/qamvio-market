@@ -1,3 +1,4 @@
+import 'assigned_jobs.dart';
 import 'delivery_dialog.dart';
 import 'dart:async';
 import 'app_config.dart';
@@ -34,19 +35,50 @@ class _RiderHomeState extends State<RiderHome> {
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
     setState(() { busy = true; error = null; });
-    try { await action(); } catch (e) { if (mounted) setState(() => error = e.toString()); }
-    finally { if (mounted) setState(() => busy = false); }
+    try {
+      await action();
+    } on PostgrestException catch (e) {
+      if (mounted && e.message.toLowerCase().contains('not assigned to this rider')) {
+        setState(() {
+          jobs = [];
+          error = 'دا فرمایش نور ستا په نوم نه دی. لېست تازه کړه.';
+        });
+      } else if (mounted) {
+        setState(() => error = e.message);
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally { if (mounted) setState(() => busy = false); }
   }
   Future<void> load() async {
     // An admin can read all order details. Check rider eligibility first.
     try {
+      final uid = db.auth.currentUser!.id;
       final available = await db.rpc('qm_rider_available_jobs');
-      final result = await db.rpc('qm_rider_order_details_v2');
-      if (!mounted) return;
+      final admin = await db.rpc('qm_is_admin');
+      if (admin is! bool) throw StateError('د حساب اجازه معلومه نه شوه.');
+      final allowed = admin
+          ? await assignedIds(uid, (status, offset) async {
+              final page = await db.rpc('qm_admin_list_deliveries', params: {
+                'p_status': status, 'p_limit': 100, 'p_offset': offset,
+              }).select('delivery_id,rider_id');
+              return page;
+            })
+          : null;
+      final List<dynamic> result;
+      if (allowed == null) {
+        result = await db.rpc('qm_rider_order_details_v2') as List;
+      } else if (allowed.isEmpty) {
+        result = [];
+      } else {
+        result = await db.rpc('qm_rider_order_details_v2')
+            .inFilter('delivery_id', allowed.toList()) as List;
+      }
+      if (!mounted || db.auth.currentUser?.id != uid) return;
       setState(() {
         riderReady = true;
         needsApproval = false;
-        jobs = List<dynamic>.from(result as List);
+        jobs = activeJobs(result, allowed);
         offers = List<dynamic>.from(available as List);
       });
     } on PostgrestException catch (e) {
@@ -149,6 +181,8 @@ class _RiderHomeState extends State<RiderHome> {
           IconButton(onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
         ]),
         const Text('Available deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        if (offers.isEmpty && jobs.isNotEmpty)
+          const Text('د بل فرمایش تر منلو مخکې خپل روان فرمایش بشپړ کړه.'),
         for (final offer in offers.where((o) => !dismissed.contains(o['order_id'].toString()))) Card(child: ListTile(title: Text('Order ${offer['order_no']}'), subtitle: Text('${offer['district']} · ${offer['delivery_fee']} AFN delivery fee'), trailing: Wrap(spacing: 4, children: [IconButton(tooltip: 'Dismiss', onPressed: busy ? null : () => setState(() => dismissed.add(offer['order_id'].toString())), icon: const Icon(Icons.close)), FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_claim_job', params: {'p_order_id': offer['order_id']}); await load(); }), child: const Text('Accept'))]))),
         const Text('Assigned deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         if (jobs.isEmpty) const Text('No assigned deliveries'),
