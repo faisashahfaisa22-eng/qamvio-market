@@ -1,7 +1,7 @@
 -- Structural and privilege regression tests for Rider OTP database RPCs.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT extensions.plan(17);
+SELECT extensions.plan(19);
 
 SELECT extensions.ok(to_regclass('qamvio_private.delivery_otp_state') IS NOT NULL,
  'private OTP state table exists');
@@ -46,6 +46,20 @@ SELECT extensions.ok((
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
  WHERE n.nspname='qamvio_private' AND p.proname='buyer_regenerate_delivery_otp'
 ), 'OTP regeneration is bounded');
+
+SELECT extensions.ok((
+ SELECT position('attempts=0' IN p.prosrc)>0
+    AND position('consumed_at=NULL' IN p.prosrc)>0
+    AND position('v_new_cycle' IN p.prosrc)>0
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+ WHERE n.nspname='qamvio_private' AND p.proname='buyer_regenerate_delivery_otp'
+), 'new delivery cycle regeneration resets attempts and consumed state');
+
+SELECT extensions.ok((
+ SELECT position('RETURN CASE WHEN v_s.attempts+1 >= 5 THEN ''otp_locked'' ELSE ''otp_invalid'' END' IN p.prosrc)>0
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+ WHERE n.nspname='qamvio_private' AND p.proname='rider_complete_delivery'
+), 'malformed OTP attempts return locked on the fifth failure');
 SELECT extensions.ok((
  SELECT position('consumed_at=coalesce(consumed_at,now())' IN p.prosrc)>0
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
