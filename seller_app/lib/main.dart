@@ -798,6 +798,8 @@ class AdminShopApprovalScreen extends StatefulWidget {
 
 class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
   late Future<List<Map<String, dynamic>>> shopsFuture;
+  late Future<Map<String, dynamic>> riderPresenceFuture;
+  Timer? riderPresencePolling;
   String? busyShopId;
   String? error;
 
@@ -805,6 +807,32 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
   void initState() {
     super.initState();
     shopsFuture = loadPendingShops();
+    riderPresenceFuture = loadRiderPresence();
+    riderPresencePolling = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) {
+        setState(() => riderPresenceFuture = loadRiderPresence());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    riderPresencePolling?.cancel();
+    super.dispose();
+  }
+
+  Future<Map<String, dynamic>> loadRiderPresence() async {
+    final result = await supabase.rpc('qm_admin_rider_presence');
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<void> refreshRiderPresence() async {
+    setState(() => riderPresenceFuture = loadRiderPresence());
+    try {
+      await riderPresenceFuture;
+    } catch (_) {
+      // The presence panel displays its own retry state.
+    }
   }
 
   Future<List<Map<String, dynamic>>> loadPendingShops() async {
@@ -902,11 +930,12 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
     setState(() {
       error = null;
       shopsFuture = loadPendingShops();
+      riderPresenceFuture = loadRiderPresence();
     });
     try {
-      await shopsFuture;
+      await Future.wait([shopsFuture, riderPresenceFuture]);
     } catch (_) {
-      // The FutureBuilder below displays the error state.
+      // The FutureBuilders display their own error states.
     }
   }
 
@@ -947,6 +976,144 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                FutureBuilder<Map<String, dynamic>>(
+                  future: riderPresenceFuture,
+                  builder: (context, presenceSnapshot) {
+                    if (presenceSnapshot.connectionState != ConnectionState.done) {
+                      return const Card(
+                        child: ListTile(
+                          leading: CircularProgressIndicator(),
+                          title: Text('د ډرایورانو حالت'),
+                          subtitle: Text('معلومات تازه کېږي...'),
+                        ),
+                      );
+                    }
+                    if (presenceSnapshot.hasError) {
+                      return Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.error_outline, color: Colors.red),
+                          title: const Text('د ډرایورانو حالت'),
+                          subtitle: const Text('معلومات ترلاسه نه شول.'),
+                          trailing: IconButton(
+                            tooltip: 'بیا هڅه',
+                            onPressed: refreshRiderPresence,
+                            icon: const Icon(Icons.refresh),
+                          ),
+                        ),
+                      );
+                    }
+                    final presence = presenceSnapshot.data ?? {};
+                    final riders = List<Map<String, dynamic>>.from(
+                      (presence['riders'] as List? ?? const [])
+                          .map((item) => Map<String, dynamic>.from(item as Map)),
+                    );
+                    final total = (presence['total'] as num?)?.toInt() ?? riders.length;
+                    final online = (presence['online'] as num?)?.toInt() ?? 0;
+                    final busy = (presence['busy'] as num?)?.toInt() ?? 0;
+                    final offline = (presence['offline'] as num?)?.toInt() ?? 0;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'د ډرایورانو حالت',
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'تازه کړه',
+                              onPressed: refreshRiderPresence,
+                              icon: const Icon(Icons.refresh),
+                            ),
+                          ],
+                        ),
+                        GridView.count(
+                          crossAxisCount: 2,
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                          childAspectRatio: 2.5,
+                          children: [
+                            _riderPresenceCount(context, 'ټول ډرایوران', total, Icons.groups_outlined, Theme.of(context).colorScheme.primary),
+                            _riderPresenceCount(context, 'حاضر (Online)', online, Icons.circle, Colors.green),
+                            _riderPresenceCount(context, 'په فرمایش بوخت', busy, Icons.delivery_dining, Colors.orange),
+                            _riderPresenceCount(context, 'غیر حاضر (Offline)', offline, Icons.circle_outlined, Theme.of(context).colorScheme.outline),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (riders.isEmpty)
+                          const Card(
+                            child: Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Text(
+                                'تر اوسه تایید شوی ډرایور نشته.',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                        ...riders.map((rider) {
+                          final status = rider['status']?.toString() ?? 'offline';
+                          final isOnline = status == 'online';
+                          final isBusy = status == 'busy';
+                          final statusText = isBusy
+                              ? 'په فرمایش بوخت'
+                              : isOnline
+                                  ? 'حاضر'
+                                  : 'غیر حاضر';
+                          final statusColor = isBusy
+                              ? Colors.orange
+                              : isOnline
+                                  ? Colors.green
+                                  : Theme.of(context).colorScheme.outline;
+                          final lastSeenRaw = rider['last_seen_at']?.toString();
+                          final parsedLastSeen = lastSeenRaw == null
+                              ? null
+                              : DateTime.tryParse(lastSeenRaw)?.toLocal();
+                          final lastSeenText = parsedLastSeen == null
+                              ? 'مخکې فعالیت نه دی ثبت شوی'
+                              : 'وروستی فعالیت: ${parsedLastSeen.toString().substring(0, 16)}';
+                          final phone = rider['phone']?.toString() ?? '';
+                          final zone = rider['zone']?.toString() ?? '';
+                          final vehicle = [
+                            rider['vehicle_type']?.toString(),
+                            rider['vehicle_no']?.toString(),
+                          ].where((value) => value != null && value.isNotEmpty).join(' · ');
+                          final activeOrder = rider['active_order_no']?.toString() ?? '';
+                          return Card(
+                            margin: const EdgeInsets.only(top: 8),
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: statusColor.withValues(alpha: 0.12),
+                                child: Icon(Icons.delivery_dining, color: statusColor),
+                              ),
+                              title: Text(
+                                rider['name']?.toString().isNotEmpty == true
+                                    ? rider['name'].toString()
+                                    : 'ډرایور',
+                              ),
+                              subtitle: Text([
+                                if (phone.isNotEmpty) phone,
+                                if (zone.isNotEmpty) zone,
+                                if (vehicle.isNotEmpty) vehicle,
+                                lastSeenText,
+                                if (activeOrder.isNotEmpty) 'روان فرمایش: $activeOrder',
+                              ].join(' · ')),
+                              isThreeLine: true,
+                              trailing: Chip(
+                                label: Text(statusText),
+                                side: BorderSide(color: statusColor.withValues(alpha: 0.45)),
+                              ),
+                            ),
+                          );
+                        }),
+                        const SizedBox(height: 18),
+                      ],
+                    );
+                  },
+                ),
                 MarketBanner(title: 'د پلورونکو غوښتنې', subtitle: 'د تایید په انتظار کې: ${shops.length}', icon: Icons.verified_user_outlined),
                 if (error != null) ...[
                   const SizedBox(height: 12),
@@ -1047,6 +1214,43 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _riderPresenceCount(
+    BuildContext context,
+    String label,
+    int count,
+    IconData icon,
+    Color color,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    count.toString(),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
