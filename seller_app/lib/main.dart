@@ -1750,7 +1750,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
     final rows = await supabase
         .from('products')
         .select(
-            'id,name,description,unit,price,stock_qty,weight_kg,is_listed,deleted_at,product_images(url)')
+            'id,name,description,unit,price,stock_qty,weight_kg,is_listed,deleted_at,product_images(url,sort_order)')
         .eq('shop_id', widget.shop['id'].toString())
         .order('updated_at', ascending: false)
         .limit(100);
@@ -1989,6 +1989,38 @@ class _EditProductDialogState extends State<EditProductDialog> {
   late bool isListed;
   bool busy = false;
   String? error;
+  List<XFile> additionalImages = [];
+
+  List<Map<String, dynamic>> get existingImages {
+    final raw = widget.product['product_images'];
+    if (raw is! List) return [];
+    final rows = raw
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .where((item) => item['url'] != null && item['url'].toString().isNotEmpty)
+        .toList();
+    rows.sort((a, b) =>
+        ((a['sort_order'] as num?)?.toInt() ?? 0)
+            .compareTo((b['sort_order'] as num?)?.toInt() ?? 0));
+    return rows;
+  }
+
+  Future<void> chooseAdditionalImages() async {
+    final remaining = 6 - existingImages.length - additionalImages.length;
+    if (remaining <= 0) return;
+    final picked = await ImagePicker().pickMultiImage(
+      imageQuality: 85,
+      maxWidth: 1600,
+    );
+    if (picked.isNotEmpty && mounted) {
+      setState(() => additionalImages.addAll(picked.take(remaining)));
+      if (picked.length > remaining) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('یوازې $remaining نور انځورونه اضافه کولای شې.'),
+        ));
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -2020,6 +2052,50 @@ class _EditProductDialogState extends State<EditProductDialog> {
         'is_listed': isListed,
       }).eq('id', widget.product['id'].toString())
         .eq('shop_id', widget.shopId);
+
+      var failedImageUploads = 0;
+      for (var index = 0; index < additionalImages.length; index++) {
+        final selected = additionalImages[index];
+        try {
+          final lowerName = selected.name.toLowerCase();
+          final extension = lowerName.endsWith('.png')
+              ? 'png'
+              : lowerName.endsWith('.webp')
+                  ? 'webp'
+                  : 'jpg';
+          final contentType = extension == 'png'
+              ? 'image/png'
+              : extension == 'webp'
+                  ? 'image/webp'
+                  : 'image/jpeg';
+          final path =
+              '${widget.shopId}/${widget.product['id']}/${DateTime.now().microsecondsSinceEpoch}_$index.$extension';
+          await supabase.storage.from('product-media').uploadBinary(
+                path,
+                await selected.readAsBytes(),
+                fileOptions: FileOptions(
+                  contentType: contentType,
+                  upsert: false,
+                ),
+              );
+          final publicUrl =
+              supabase.storage.from('product-media').getPublicUrl(path);
+          await supabase.from('product_images').insert({
+            'product_id': widget.product['id'].toString(),
+            'url': publicUrl,
+            'sort_order': existingImages.length + index,
+          });
+        } catch (_) {
+          failedImageUploads++;
+        }
+      }
+      if (failedImageUploads > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+            'بدلونونه ثبت شول، خو $failedImageUploads انځورونه اپلوډ نه شول.',
+          ),
+        ));
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       setState(() => error = e.toString());
@@ -2108,6 +2184,72 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   onChanged: (v) => setState(() => isListed = v),
                   title: const Text('په QAMVIO MARKET کې ښکاره کول'),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: busy ||
+                          existingImages.length + additionalImages.length >= 6
+                      ? null
+                      : chooseAdditionalImages,
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  label: Text(
+                    'نور انځورونه اضافه کړه (${existingImages.length + additionalImages.length}/6)',
+                  ),
+                ),
+                if (existingImages.isNotEmpty || additionalImages.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: [
+                        for (final item in existingImages)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              item['url'].toString(),
+                              width: 58,
+                              height: 58,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const SizedBox(
+                                width: 58,
+                                height: 58,
+                                child: Icon(Icons.image_not_supported_outlined),
+                              ),
+                            ),
+                          ),
+                        for (var index = 0; index < additionalImages.length; index++)
+                          Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.file(
+                                  File(additionalImages[index].path),
+                                  width: 58,
+                                  height: 58,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              Positioned(
+                                top: 1,
+                                left: 1,
+                                child: InkWell(
+                                  onTap: busy
+                                      ? null
+                                      : () => setState(
+                                          () => additionalImages.removeAt(index)),
+                                  child: const CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: Colors.black54,
+                                    child: Icon(Icons.close,
+                                        size: 12, color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
                 if (error != null)
                   Text(error!, style: const TextStyle(color: Colors.red)),
               ],
