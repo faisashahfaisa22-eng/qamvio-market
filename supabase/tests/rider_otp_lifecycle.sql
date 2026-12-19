@@ -20,7 +20,7 @@ BEGIN
     VALUES (rider,'rider'),(admin_user,'admin'),(seller,'seller');
   INSERT INTO public.delivery_zones(id,name,province,district)
     VALUES (zone,'Test','CI',zone::text);
-  INSERT INTO public.riders(user_id,zone_id,is_available) VALUES (rider,zone,true);
+  INSERT INTO public.riders(user_id,zone_id,is_available,last_seen_at) VALUES (rider,zone,true,now());
   INSERT INTO public.shops(id,owner_id,name,district,status,approved_by,approved_at)
     VALUES (shop,seller,'Test shop',zone::text,'approved',admin_user,now());
   INSERT INTO public.orders(id,buyer_id,shop_id,delivery_zone_id,delivery_province,
