@@ -78,3 +78,71 @@ This is a project-level Auth setting, not a database migration. It was not chang
 2. Verify Buyer and Seller email redirect URLs and email-confirmation settings in the Supabase Dashboard.
 3. Keep `qamvio_private` out of the exposed Data API schemas.
 4. Before a future database push or reset, confirm all 19 migration versions are aligned using the Supabase CLI from a linked local checkout.
+
+
+---
+
+# Rider OTP security follow-up — 2026-12-18
+
+## Fail-closed mitigation
+
+The legacy `qamvio_private.rider_update_delivery` RPC previously allowed a Rider
+to set a delivery to `delivered` after matching the COD amount, without
+customer OTP verification.
+
+A new migration replaces that legacy function so it rejects every
+`p_new_status = 'delivered'` request and directs callers to the future
+`qm_rider_complete_delivery` OTP-gated RPC. Pickup and failed-delivery
+transitions remain available. The Rider ownership comparison uses
+`IS DISTINCT FROM` to reject NULL ownership safely.
+
+This is an interim security mitigation, **not completion of the OTP feature**.
+Until a separately reviewed OTP migration and customer/Rider client integration
+exist, delivery completion is intentionally unavailable through this legacy
+RPC. No production migration has been applied by this change.
+
+## Required before enabling OTP completion
+
+- Provision a high-entropy server-side secret through Supabase Vault or an
+  equivalent managed secret store; never embed it in a migration or source code.
+- Implement per-delivery OTP issuance, customer-only retrieval, HMAC-based
+  verification, expiration, single-use consumption, bounded attempts and
+  rate-limited regeneration.
+- Ensure failed attempts commit even when the submitted OTP is invalid.
+- Make OTP verification, COD validation, delivery state transition and ledger
+  writes atomic and concurrency-safe.
+- Invalidate OTP on cancellation, failure, reassignment and completion.
+- Add behavioral pgTAP tests using isolated Buyer, Rider and Admin identities,
+  including incorrect/expired/replayed/cross-order OTPs, rate limits and
+  concurrent completion.
+- Run the full local migration replay, `supabase test db`, Flutter integration
+  tests and Supabase Security Advisors before production rollout.
+
+## Verification status
+
+The regression suite in `supabase/tests/rider_delivery_otp_guard.sql`
+contains 8 catalog/permission assertions. It has not been executed in this
+change; CI must provide the actual result. These assertions do not replace
+end-to-end OTP behavior tests.
+
+## 2026-12-18 — OTP database implementation added to PR
+
+A Vault-backed HMAC-derived six-digit OTP workflow has been added to the
+feature branch. The Buyer can retrieve or rate-limited regenerate an OTP only
+for their own active out-for-delivery order. The Rider completion RPC checks
+the assigned Rider, order state, expiry, five-attempt cap, OTP, exact COD
+amount, and optional Rider-owned proof before atomically completing delivery
+and writing existing wallet/payment/history/notification records. Admin reset
+requires a reason and writes the existing Admin audit log. Delivery
+reassignment, failure, and completion invalidate the code.
+
+OTP material is not stored as plaintext or as a standalone offline-verifiable
+hash. A random per-delivery nonce is stored in a private RLS-enabled table;
+the six-digit code is derived using HMAC and a high-entropy secret held in
+Supabase Vault. Vault must be enabled in local and target Supabase environments.
+
+The migration and 16 structural/permission pgTAP assertions have been added
+to the feature PR. They have **not yet been executed**. End-to-end behavioral
+tests with isolated Buyer/Rider/Admin sessions and concurrent completion
+are still required before production rollout. The legacy completion RPC
+remains fail-closed until the new migration is applied.
