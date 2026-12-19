@@ -18,6 +18,7 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
+      - run: flutter test test/delivery_dialog_test.dart
       - run: flutter create --platforms=android --org com.qamvio --project-name qamvio_rider .
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
