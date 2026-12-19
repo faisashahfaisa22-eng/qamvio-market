@@ -853,63 +853,81 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
     return List<Map<String, dynamic>>.from(result as List);
   }
 
-  Future<void> approveShop(Map<String, dynamic> shop) async {
+  Future<void> decideShop(Map<String, dynamic> shop, {required bool approve}) async {
+    if (busyShopId != null) return;
     final shopId = shop['shop_id'].toString();
+    final name = shop['shop_name']?.toString() ?? 'دوکان';
+    final colors = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('دوکان تاییدول؟'),
-        content: Text(
-          'ایا د "${shop['shop_name']}" دوکان تاییدوې؟ له تایید وروسته به Seller وکولای شي محصولات اضافه او فرمایشونه مدیریت کړي. د اوسني ډیفالټ کمېشن کچه ۰٪ ده.',
-        ),
+        title: Text(approve ? 'دوکان تاییدوې؟' : 'غوښتنه ردوې؟'),
+        content: Text(approve
+            ? 'د «$name» له تایید وروسته پلورونکی کولای شي محصولات زیات کړي او فرمایشونه مدیریت کړي.'
+            : 'د «$name» غوښتنه به رد شي او دوکان به غیر فعال پاتې شي. پلورونکي ته به خبر ورکړل شي.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('نه'),
+            child: const Text('بېرته'),
           ),
           FilledButton(
+            style: approve ? null : FilledButton.styleFrom(
+              backgroundColor: colors.error, foregroundColor: colors.onError,
+            ),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('هو، تایید یې کړه'),
+            child: Text(approve ? 'هو، تایید یې کړه' : 'هو، رد یې کړه'),
           ),
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-
+    if (!mounted || confirmed != true || busyShopId != null) return;
     setState(() {
       busyShopId = shopId;
       error = null;
     });
     try {
-      await supabase.rpc(
+      // The existing admin RPC also accepts active shops. Recheck the queue
+      // after confirmation to catch decisions made while the dialog was open.
+      final pending = await loadPendingShops();
+      if (!mounted) return;
+      if (!pending.any((row) => row['shop_id'].toString() == shopId)) {
+        setState(() {
+          shopsFuture = Future.value(pending);
+          error = 'دا غوښتنه په اوسني لېست کې نشته. پرېکړه ونه شوه.';
+        });
+        return;
+      }
+      final status = approve ? 'approved' : 'suspended';
+      final result = await supabase.rpc(
         'qm_admin_approve_shop',
         params: {
           'p_shop_id': shopId,
-          'p_status': 'approved',
+          'p_status': status,
           'p_commission_pct': null,
-          'p_note': 'ستاسو دوکان په QAMVIO کې تایید شو. اوس محصولات اضافه کولای شئ.',
+          'p_note': approve
+              ? 'ستاسو دوکان په QAMVIO کې تایید شو. اوس محصولات اضافه کولای شئ.'
+              : 'ستاسو د دوکان غوښتنه رد شوه. د معلوماتو لپاره له ملاتړ سره اړیکه ونیسئ.',
         },
       );
       if (!mounted) return;
+      if (result != status) {
+        setState(() => error = 'پایله روښانه نه ده. لېست بیا تازه کړئ.');
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('دوکان په بریالیتوب تایید شو.')),
+        SnackBar(content: Text(approve
+            ? 'د «$name» دوکان تایید شو.'
+            : 'د «$name» غوښتنه رد شوه.')),
       );
-      setState(() {
-        busyShopId = null;
-        shopsFuture = loadPendingShops();
-      });
+      setState(() => shopsFuture = loadPendingShops());
     } on AuthException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        busyShopId = null;
-        error = authErrorMessage(e.message);
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        busyShopId = null;
-        error = 'تایید ترسره نه شو: $e';
-      });
+      if (mounted) setState(() => error = authErrorMessage(e.message));
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'پرېکړه تایید نه شوه. لېست بیا تازه کړئ.');
+      }
+    } finally {
+      if (mounted) setState(() => busyShopId = null);
     }
   }
 
@@ -1050,18 +1068,32 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
                           _adminDetail('پېژندنه', shop['description']),
                           _adminDetail('د ثبت حالت', 'د تایید په انتظار'),
                           const SizedBox(height: 14),
-                          FilledButton.icon(
-                            onPressed: isBusy ? null : () => approveShop(shop),
-                            icon: isBusy
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                : const Icon(Icons.check_circle_outline),
-                            label: Text(isBusy ? 'تایید کېږي...' : 'دوکان تایید کړه'),
-                          ),
+                          if (isBusy)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          else ...[
+                            FilledButton.icon(
+                              onPressed: busyShopId != null
+                                  ? null
+                                  : () => decideShop(shop, approve: true),
+                              icon: const Icon(Icons.check_circle_outline),
+                              label: const Text('تایید کړه (Approve)'),
+                            ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Theme.of(context).colorScheme.error,
+                                side: BorderSide(color: Theme.of(context).colorScheme.error),
+                              ),
+                              onPressed: busyShopId != null
+                                  ? null
+                                  : () => decideShop(shop, approve: false),
+                              icon: const Icon(Icons.cancel_outlined),
+                              label: const Text('رد کړه (Deny)'),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1272,7 +1304,7 @@ class SuspendedShopScreen extends StatelessWidget {
               const Icon(Icons.store_mall_directory_outlined,
                   color: Colors.red, size: 70),
               const SizedBox(height: 16),
-              const Text('دا دوکان اوس مهال ځنډول شوی دی.',
+              const Text('دا دوکان فعال نه دی. د معلوماتو لپاره له ملاتړ سره اړیکه ونیسئ.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
