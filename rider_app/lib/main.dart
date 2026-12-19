@@ -1,3 +1,4 @@
+import 'package:qamvio_ui/qamvio_ui.dart';
 import 'assigned_jobs.dart';
 import 'delivery_dialog.dart';
 import 'dart:async';
@@ -9,7 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: AppConfig.supabaseUrl, anonKey: AppConfig.supabasePublishableKey);
-  runApp(MaterialApp(debugShowCheckedModeBanner: false, theme: ThemeData(colorSchemeSeed: const Color(0xff176b52), useMaterial3: true), home: const RiderHome()));
+  runApp(const MarketFrame(title: 'QAMVIO RIDER', home: RiderHome()));
 }
 
 class RiderHome extends StatefulWidget {
@@ -156,16 +157,26 @@ class _RiderHomeState extends State<RiderHome> {
   @override
   Widget build(BuildContext context) {
     final signedIn = db.auth.currentSession != null;
-    return Scaffold(appBar: AppBar(title: const Text('QAMVIO RIDER'), actions: [
+    final visible = offers.where((o) => !dismissed.contains(o['order_id'].toString())).toList();
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(appBar: AppBar(title: const MarketTitle('RIDER'), actions: [
+      const AppearanceButton(),
       if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await db.auth.signOut(); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
     ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       if (!signedIn) ...[
-        TextField(controller: email, decoration: const InputDecoration(labelText: 'Email')),
-        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
-        FilledButton(onPressed: busy ? null : () => run(() async { await db.auth.signInWithPassword(email: email.text.trim(), password: password.text); await load(); }), child: const Text('Login')),
-        const Text('An administrator must approve your rider account.'),
+        const MarketBanner(title: 'د ډرایور حساب', subtitle: 'خپل فرمایشونه او د سپارلو معلومات دلته وګوره.', icon: Icons.delivery_dining),
+        const SizedBox(height: 24),
+        TextField(controller: email, textDirection: TextDirection.ltr, keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'ایمیل', prefixIcon: Icon(Icons.mail_outline))),
+        const SizedBox(height: 14),
+        TextField(controller: password, textDirection: TextDirection.ltr, obscureText: true,
+            decoration: const InputDecoration(labelText: 'پاسورډ', prefixIcon: Icon(Icons.lock_outline))),
+        const SizedBox(height: 20),
+        FilledButton(onPressed: busy ? null : () => run(() async { await db.auth.signInWithPassword(email: email.text.trim(), password: password.text); await load(); }), child: const Text('حساب ته ننوځه')),
+        const SizedBox(height: 12),
+        const Text('د ډرایور حساب د اډمین له تایید وروسته فعالېږي.', textAlign: TextAlign.center),
       ] else if (!riderReady) ...[
         if (needsApproval)
           RiderPhoneSetup(key: ValueKey(db.auth.currentUser!.id)),
@@ -175,18 +186,85 @@ class _RiderHomeState extends State<RiderHome> {
           label: const Text('د ډرایور اجازه بیا وګوره'),
         ),
       ] else ...[
-        Wrap(spacing: 8, children: [
-          FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_set_availability', params: {'p_is_available': true}); await load(); }), child: const Text('Go online')),
-          OutlinedButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_set_availability', params: {'p_is_available': false}); await load(); }), child: const Text('Go offline')),
-          IconButton(onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
+        MarketBanner(title: 'د سپارلو چارې', icon: Icons.delivery_dining,
+          subtitle: 'روان فرمایشونه: ${jobs.length}     موجود: ${visible.length}'),
+        const SizedBox(height: 18),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.icon(icon: const Icon(Icons.bolt_rounded),
+            onPressed: busy ? null : () => run(() async {
+              await db.rpc('qm_rider_set_availability', params: {'p_is_available': true});
+              await load();
+            }), label: const Text('آنلاین شه')),
+          OutlinedButton(onPressed: busy ? null : () => run(() async {
+            await db.rpc('qm_rider_set_availability', params: {'p_is_available': false});
+            await load();
+          }), child: const Text('افلاین شه')),
+          IconButton(tooltip: 'تازه کړه', onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
         ]),
-        const Text('Available deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-        if (offers.isEmpty && jobs.isNotEmpty)
-          const Text('د بل فرمایش تر منلو مخکې خپل روان فرمایش بشپړ کړه.'),
-        for (final offer in offers.where((o) => !dismissed.contains(o['order_id'].toString()))) Card(child: ListTile(title: Text('Order ${offer['order_no']}'), subtitle: Text('${offer['district']} · ${offer['delivery_fee']} AFN delivery fee'), trailing: Wrap(spacing: 4, children: [IconButton(tooltip: 'Dismiss', onPressed: busy ? null : () => setState(() => dismissed.add(offer['order_id'].toString())), icon: const Icon(Icons.close)), FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_claim_job', params: {'p_order_id': offer['order_id']}); await load(); }), child: const Text('Accept'))]))),
-        const Text('Assigned deliveries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-        if (jobs.isEmpty) const Text('No assigned deliveries'),
-        for (final job in jobs) Card(child: Column(children: [ListTile(title: Text('Order ${job['order_no']}'), subtitle: Text([job['delivery_status'], job['buyer_name'], job['buyer_phone'], job['province'], job['district'], job['street']].where((v) => v != null).join('\n')), trailing: job['delivery_status'] == 'assigned' ? FilledButton(onPressed: busy ? null : () => run(() async { await db.rpc('qm_rider_update_delivery', params: {'p_delivery_id': job['delivery_id'], 'p_new_status': 'picked_up'}); await load(); }), child: const Text('Picked up')) : null), if ((job['buyer_phone'] ?? '').toString().isNotEmpty) TextButton.icon(onPressed: busy ? null : () => run(() => callCustomer(job)), icon: const Icon(Icons.phone), label: const Text('Call customer')), if (job['lat'] != null && job['lng'] != null) TextButton.icon(onPressed: busy ? null : () => run(() => navigate(job)), icon: const Icon(Icons.navigation), label: const Text('Navigate to customer')), if (job['delivery_status'] == 'picked_up') Padding(padding: const EdgeInsets.all(12), child: SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy ? null : () => completeWithOtp(job), icon: const Icon(Icons.verified_user), label: const Text('Verify customer OTP and complete delivery'))))])),
+        const SizedBox(height: 22),
+        Text('زما روان فرمایشونه', style: Theme.of(context).textTheme.titleLarge),
+        if (jobs.isEmpty) const ListTile(
+          leading: Icon(Icons.inbox_outlined), title: Text('ستا په نوم روان فرمایش نشته.')),
+        for (final job in jobs)
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(job['order_no'].toString(), textDirection: TextDirection.ltr,
+                style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
+                Chip(avatar: Icon(Icons.local_shipping_outlined, color: colors.primary, size: 18),
+                  label: Text(job['delivery_status'] == 'assigned' ? 'د اخیستلو په انتظار' : 'په لاره کې')),
+                Chip(label: Text('${job['cod_to_collect']} AFN', textDirection: TextDirection.ltr)),
+              ]),
+              const Divider(height: 22),
+              Text(job['buyer_name']?.toString() ?? '', style: Theme.of(context).textTheme.titleMedium),
+              if ((job['buyer_phone'] ?? '').toString().isNotEmpty)
+                Text(job['buyer_phone'].toString(), textDirection: TextDirection.ltr, textAlign: TextAlign.right),
+              Text([job['province'], job['district'], job['street']].whereType<String>().join('، ')),
+              Wrap(children: [
+                if ((job['buyer_phone'] ?? '').toString().isNotEmpty)
+                  TextButton.icon(onPressed: busy ? null : () => run(() => callCustomer(job)),
+                    icon: const Icon(Icons.phone_outlined), label: const Text('اړیکه')),
+                if (job['lat'] != null && job['lng'] != null)
+                  TextButton.icon(onPressed: busy ? null : () => run(() => navigate(job)),
+                    icon: const Icon(Icons.navigation_outlined), label: const Text('لارښوونه')),
+              ]),
+              const SizedBox(height: 10),
+              if (job['delivery_status'] == 'assigned')
+                FilledButton.icon(icon: const Icon(Icons.inventory_2_outlined),
+                  onPressed: busy ? null : () => run(() async {
+                    await db.rpc('qm_rider_update_delivery', params: {'p_delivery_id': job['delivery_id'], 'p_new_status': 'picked_up'});
+                    await load();
+                  }), label: const Text('له دوکان څخه مې واخیست')),
+              if (job['delivery_status'] == 'picked_up')
+                FilledButton.icon(onPressed: busy ? null : () => completeWithOtp(job),
+                  icon: const Icon(Icons.verified_user_outlined), label: const Text('OTP او پیسې تایید کړه')),
+            ],
+          ))),
+        const SizedBox(height: 20),
+        Text('موجود فرمایشونه', style: Theme.of(context).textTheme.titleLarge),
+        if (visible.isEmpty)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(jobs.isNotEmpty ? 'د بل فرمایش تر منلو مخکې خپل روان فرمایش بشپړ کړه.' : 'اوس نوی فرمایش نشته.')),
+        if (dismissed.isNotEmpty)
+          TextButton(onPressed: busy ? null : () => setState(dismissed.clear), child: const Text('پټ شوي فرمایشونه وښیه')),
+        for (final offer in visible)
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(offer['order_no'].toString(), textDirection: TextDirection.ltr, style: Theme.of(context).textTheme.titleMedium),
+              Text('${offer['district']} · د رسولو فیس ${offer['delivery_fee']} افغانۍ'),
+              const SizedBox(height: 12),
+              Wrap(spacing: 12, runSpacing: 8, children: [
+                FilledButton(onPressed: busy ? null : () => run(() async {
+                  await db.rpc('qm_rider_claim_job', params: {'p_order_id': offer['order_id']});
+                  await load();
+                }), child: const Text('فرمایش ومنه')),
+                TextButton(onPressed: busy ? null : () => setState(() => dismissed.add(offer['order_id'].toString())),
+                    child: const Text('پټ کړه')),
+              ]),
+            ],
+          ))),
+
       ]
     ])));
   }

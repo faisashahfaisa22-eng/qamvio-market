@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'rider_app/**'
+      - 'packages/qamvio_ui/**'
       - '.github/workflows/rider-check.yml'
   workflow_dispatch:
 jobs:
@@ -18,7 +19,7 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test test/delivery_dialog_test.dart test/assigned_jobs_test.dart
+      - run: flutter test test/delivery_dialog_test.dart test/assigned_jobs_test.dart test/appearance_test.dart
       - run: flutter create --platforms=android --org com.qamvio --project-name qamvio_rider .
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4

@@ -1,3 +1,4 @@
+import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -51,35 +52,16 @@ class SupabaseStartupErrorApp extends StatelessWidget {
       );
 }
 const brandGreen = Color(0xFF087A50);
-const pageBackground = Color(0xFFF5F8F6);
+
 
 class QamvioSellerApp extends StatelessWidget {
   const QamvioSellerApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MarketFrame(
       title: 'QAMVIO SELLER',
       scaffoldMessengerKey: SellerPushNotifications.scaffoldMessengerKey,
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: brandGreen),
-        scaffoldBackgroundColor: pageBackground,
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xFFE2EAE5)),
-          ),
-        ),
-      ),
-      builder: (context, child) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: child ?? const SizedBox.shrink(),
-      ),
       home: const AuthGate(),
     );
   }
@@ -432,24 +414,8 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(Icons.storefront_rounded,
-                        size: 76, color: brandGreen),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'QAMVIO SELLER',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 27,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: .3,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'د خپل دوکان مدیریت په یوه ځای کې',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.black54),
-                    ),
+                    const Align(alignment: AlignmentDirectional.centerEnd, child: AppearanceButton()),
+                    const MarketBanner(title: 'QAMVIO SELLER', subtitle: 'د خپل دوکان مدیریت په یوه ځای کې', icon: Icons.storefront_rounded),
                     const SizedBox(height: 30),
                     Text(
                       waitingForEmail
@@ -557,7 +523,7 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
                     if (message != null) ...[
                       const SizedBox(height: 12),
                       Text(message!,
-                          style: const TextStyle(color: brandGreen)),
+                          style: TextStyle(color: Theme.of(context).colorScheme.primary)),
                     ],
                     if (error != null) ...[
                       const SizedBox(height: 12),
@@ -567,7 +533,7 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
                     const Text(
                       'د Seller حساب فعالولو لپاره ایمیل باید تایید شي. د دوکان جوړولو غوښتنه به د QAMVIO له خوا وکتل شي.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                      style: TextStyle(fontSize: 12),
                     ),
                   ],
                 ),
@@ -671,7 +637,7 @@ class _SellerPasswordRecoveryScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(Icons.lock_reset, size: 64, color: brandGreen),
+                    Icon(Icons.lock_reset, size: 64, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(height: 16),
                     const Text(
                       'خپل نوی قوي پاسورډ ولیکه.',
@@ -853,63 +819,81 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
     return List<Map<String, dynamic>>.from(result as List);
   }
 
-  Future<void> approveShop(Map<String, dynamic> shop) async {
+  Future<void> decideShop(Map<String, dynamic> shop, {required bool approve}) async {
+    if (busyShopId != null) return;
     final shopId = shop['shop_id'].toString();
+    final name = shop['shop_name']?.toString() ?? 'دوکان';
+    final colors = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('دوکان تاییدول؟'),
-        content: Text(
-          'ایا د "${shop['shop_name']}" دوکان تاییدوې؟ له تایید وروسته به Seller وکولای شي محصولات اضافه او فرمایشونه مدیریت کړي. د اوسني ډیفالټ کمېشن کچه ۰٪ ده.',
-        ),
+        title: Text(approve ? 'دوکان تاییدوې؟' : 'غوښتنه ردوې؟'),
+        content: Text(approve
+            ? 'د «$name» له تایید وروسته پلورونکی کولای شي محصولات زیات کړي او فرمایشونه مدیریت کړي.'
+            : 'د «$name» غوښتنه به رد شي او دوکان به غیر فعال پاتې شي. پلورونکي ته به خبر ورکړل شي.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('نه'),
+            child: const Text('بېرته'),
           ),
           FilledButton(
+            style: approve ? null : FilledButton.styleFrom(
+              backgroundColor: colors.error, foregroundColor: colors.onError,
+            ),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('هو، تایید یې کړه'),
+            child: Text(approve ? 'هو، تایید یې کړه' : 'هو، رد یې کړه'),
           ),
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-
+    if (!mounted || confirmed != true || busyShopId != null) return;
     setState(() {
       busyShopId = shopId;
       error = null;
     });
     try {
-      await supabase.rpc(
+      // The existing admin RPC also accepts active shops. Recheck the queue
+      // after confirmation to catch decisions made while the dialog was open.
+      final pending = await loadPendingShops();
+      if (!mounted) return;
+      if (!pending.any((row) => row['shop_id'].toString() == shopId)) {
+        setState(() {
+          shopsFuture = Future.value(pending);
+          error = 'دا غوښتنه په اوسني لېست کې نشته. پرېکړه ونه شوه.';
+        });
+        return;
+      }
+      final status = approve ? 'approved' : 'suspended';
+      final result = await supabase.rpc(
         'qm_admin_approve_shop',
         params: {
           'p_shop_id': shopId,
-          'p_status': 'approved',
+          'p_status': status,
           'p_commission_pct': null,
-          'p_note': 'ستاسو دوکان په QAMVIO کې تایید شو. اوس محصولات اضافه کولای شئ.',
+          'p_note': approve
+              ? 'ستاسو دوکان په QAMVIO کې تایید شو. اوس محصولات اضافه کولای شئ.'
+              : 'ستاسو د دوکان غوښتنه رد شوه. د معلوماتو لپاره له ملاتړ سره اړیکه ونیسئ.',
         },
       );
       if (!mounted) return;
+      if (result != status) {
+        setState(() => error = 'پایله روښانه نه ده. لېست بیا تازه کړئ.');
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('دوکان په بریالیتوب تایید شو.')),
+        SnackBar(content: Text(approve
+            ? 'د «$name» دوکان تایید شو.'
+            : 'د «$name» غوښتنه رد شوه.')),
       );
-      setState(() {
-        busyShopId = null;
-        shopsFuture = loadPendingShops();
-      });
+      setState(() => shopsFuture = loadPendingShops());
     } on AuthException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        busyShopId = null;
-        error = authErrorMessage(e.message);
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        busyShopId = null;
-        error = 'تایید ترسره نه شو: $e';
-      });
+      if (mounted) setState(() => error = authErrorMessage(e.message));
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'پرېکړه تایید نه شوه. لېست بیا تازه کړئ.');
+      }
+    } finally {
+      if (mounted) setState(() => busyShopId = null);
     }
   }
 
@@ -929,8 +913,9 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('QAMVIO ADMIN'),
+        title: const MarketTitle('ADMIN'),
         actions: [
+          const AppearanceButton(),
           IconButton(
             tooltip: 'بیا تازه کړه',
             onPressed: refresh,
@@ -961,31 +946,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.verified_user_outlined,
-                            color: brandGreen, size: 34),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'د Seller غوښتنې',
-                                style: TextStyle(
-                                    fontSize: 19, fontWeight: FontWeight.bold),
-                              ),
-                              Text('د تایید په انتظار کې: ${shops.length}'),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                MarketBanner(title: 'د پلورونکو غوښتنې', subtitle: 'د تایید په انتظار کې: ${shops.length}', icon: Icons.verified_user_outlined),
                 if (error != null) ...[
                   const SizedBox(height: 12),
                   Text(error!, style: const TextStyle(color: Colors.red)),
@@ -1037,7 +998,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
                                     Text(
                                       shop['owner_name']?.toString() ?? '',
                                       style: const TextStyle(
-                                          color: Colors.black54),
+                                          fontSize: 13),
                                     ),
                                   ],
                                 ),
@@ -1050,18 +1011,32 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
                           _adminDetail('پېژندنه', shop['description']),
                           _adminDetail('د ثبت حالت', 'د تایید په انتظار'),
                           const SizedBox(height: 14),
-                          FilledButton.icon(
-                            onPressed: isBusy ? null : () => approveShop(shop),
-                            icon: isBusy
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                : const Icon(Icons.check_circle_outline),
-                            label: Text(isBusy ? 'تایید کېږي...' : 'دوکان تایید کړه'),
-                          ),
+                          if (isBusy)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          else ...[
+                            FilledButton.icon(
+                              onPressed: busyShopId != null
+                                  ? null
+                                  : () => decideShop(shop, approve: true),
+                              icon: const Icon(Icons.check_circle_outline),
+                              label: const Text('تایید کړه (Approve)'),
+                            ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Theme.of(context).colorScheme.error,
+                                side: BorderSide(color: Theme.of(context).colorScheme.error),
+                              ),
+                              onPressed: busyShopId != null
+                                  ? null
+                                  : () => decideShop(shop, approve: false),
+                              icon: const Icon(Icons.cancel_outlined),
+                              label: const Text('رد کړه (Deny)'),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1086,7 +1061,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
           SizedBox(
             width: 82,
             child: Text(label,
-                style: const TextStyle(color: Colors.black54)),
+                style: const TextStyle(fontSize: 13)),
           ),
           Expanded(child: Text(textValue)),
         ],
@@ -1161,7 +1136,7 @@ class _ShopApplicationScreenState extends State<ShopApplicationScreen> {
           const Text(
             'د دوکان معلومات ولیکه. ستا غوښتنه به د تایید لپاره Admin ته ولېږل شي.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.black54),
+            style: TextStyle(fontSize: 13),
           ),
           const SizedBox(height: 24),
           Form(
@@ -1236,7 +1211,7 @@ class PendingShopScreen extends StatelessWidget {
                   style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
               Text(shop['name']?.toString() ?? '',
-                  style: const TextStyle(color: Colors.black54)),
+                  style: const TextStyle(fontSize: 13)),
               const SizedBox(height: 20),
               FilledButton.tonal(
                 onPressed: onRefresh,
@@ -1272,7 +1247,7 @@ class SuspendedShopScreen extends StatelessWidget {
               const Icon(Icons.store_mall_directory_outlined,
                   color: Colors.red, size: 70),
               const SizedBox(height: 16),
-              const Text('دا دوکان اوس مهال ځنډول شوی دی.',
+              const Text('دا دوکان فعال نه دی. د معلوماتو لپاره له ملاتړ سره اړیکه ونیسئ.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
@@ -1398,8 +1373,8 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('QAMVIO SELLER',
-            style: TextStyle(fontWeight: FontWeight.w900)),
+        title: const MarketTitle('SELLER'),
+        actions: const [AppearanceButton()],
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -1414,31 +1389,8 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: brandGreen,
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('ښه راغلاست!',
-                      style: TextStyle(color: Colors.white70)),
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.shop['name']?.toString() ?? 'زما دوکان',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 23,
-                        fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text('خپل محصولات او فرمایشونه دلته اداره کړه.',
-                      style: TextStyle(color: Colors.white)),
-                ],
-              ),
-            ),
+            MarketBanner(title: widget.shop['name']?.toString() ?? 'زما دوکان',
+              subtitle: 'خپل محصولات او فرمایشونه دلته اداره کړه.', icon: Icons.storefront_rounded),
             const SizedBox(height: 18),
             FutureBuilder<Map<String, int>>(
               future: summary,
@@ -1519,19 +1471,20 @@ class StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      color: Colors.white,
+
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: brandGreen, size: 25),
+            CircleAvatar(backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+              child: Icon(icon, color: Theme.of(context).colorScheme.onPrimaryContainer, size: 23)),
             const SizedBox(height: 12),
             Text(value,
                 style:
                     const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             Text(title,
-                style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                style: const TextStyle( fontSize: 12)),
           ],
         ),
       ),
@@ -1927,8 +1880,8 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
       appBar: AppBar(title: const Text('زما محصولات')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: addProduct,
-        backgroundColor: brandGreen,
-        foregroundColor: Colors.white,
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
         icon: const Icon(Icons.add),
         label: const Text('نوی محصول'),
       ),
@@ -2555,10 +2508,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: brandGreen,
-                    borderRadius: BorderRadius.circular(22),
-                  ),
+                  decoration: marketGradient(context),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -2656,7 +2606,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                           positive
                               ? Icons.arrow_downward_rounded
                               : Icons.arrow_upward_rounded,
-                          color: positive ? brandGreen : Colors.red,
+                          color: positive ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.error,
                         ),
                         title: Text(transactionLabel(t['type'].toString())),
                         subtitle: Text(
@@ -2665,7 +2615,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                           '${positive ? '+' : ''}${amount} AFN',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: positive ? brandGreen : Colors.red,
+                            color: positive ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.error,
                           ),
                         ),
                       ),
@@ -2940,7 +2890,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
                 final item = rows[index];
                 final read = item['is_read'] == true;
                 return Card(
-                  color: read ? Colors.white : const Color(0xFFEAF5EF),
+                  color: read ? null : Theme.of(context).colorScheme.primaryContainer,
                   child: ListTile(
                     onTap: () => markRead(item),
                     leading: Icon(
@@ -2982,7 +2932,7 @@ class SellerProfileScreen extends StatelessWidget {
     final user = supabase.auth.currentUser;
     final commission = (shop['commission_pct'] as num?)?.toString() ?? '0';
     return Scaffold(
-      appBar: AppBar(title: const Text('Seller حساب')),
+      appBar: AppBar(title: const Text('د پلورونکي حساب'), actions: const [AppearanceButton()]),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -3058,7 +3008,7 @@ class LoadingScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CircularProgressIndicator(color: brandGreen),
+            const CircularProgressIndicator(),
             const SizedBox(height: 16),
             Text(message),
           ],

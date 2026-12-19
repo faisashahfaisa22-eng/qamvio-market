@@ -1,3 +1,4 @@
+import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -59,18 +60,7 @@ class QamvioApp extends StatelessWidget {
   const QamvioApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'QAMVIO MARKET',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B52)),
-      scaffoldBackgroundColor: const Color(0xFFF7F9F8),
-    ),
-    builder: (context, child) => Directionality(
-      textDirection: TextDirection.rtl,
-      child: child ?? const SizedBox.shrink(),
-    ),
+  Widget build(BuildContext context) => MarketFrame(title: 'QAMVIO MARKET',
     home: const AuthGate(),
   );
 }
@@ -415,11 +405,8 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.storefront_rounded, size: 72, color: Color(0xFF176B52)),
-              const SizedBox(height: 16),
-              const Text('QAMVIO MARKET',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
+              const Align(alignment: AlignmentDirectional.centerEnd, child: AppearanceButton()),
+              const MarketBanner(title: 'QAMVIO MARKET', subtitle: 'خپل بازار، په خپل موبایل کې', icon: Icons.shopping_bag_outlined),
               const SizedBox(height: 28),
               Text(
                 waitingForVerification
@@ -506,7 +493,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
               ],
               if (message != null) Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Text(message!, style: const TextStyle(color: Color(0xFF176B52))),
+                child: Text(message!, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
               ),
               if (error != null) Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -516,7 +503,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
               const Text(
                 'د امنیت لپاره د نوي حساب ایمیل باید تایید شي. د تایید تر بشپړېدو Login نشې کولای.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: Colors.black54),
+                style: TextStyle(fontSize: 12),
               ),
             ],
           ),
@@ -603,7 +590,7 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.lock_reset, size: 64, color: Color(0xFF176B52)),
+                  Icon(Icons.lock_reset, size: 64, color: Theme.of(context).colorScheme.primary),
                   const SizedBox(height: 16),
                   const Text(
                     'خپل نوی قوي پاسورډ ولیکه.',
@@ -712,6 +699,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late Future<List<Map<String, dynamic>>> products;
   late Future<List<Map<String, dynamic>>> categories;
   String search = '';
+  String? category;
 
   Future<List<Map<String, dynamic>>> loadProducts() async {
     final rows = await supabase.from('products')
@@ -741,9 +729,9 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('QAMVIO MARKET',
-        style: TextStyle(fontWeight: FontWeight.w900)),
+      title: const MarketTitle('MARKET'),
       actions: [
+        const AppearanceButton(),
         IconButton(
           tooltip: 'خبرتیاوې',
           onPressed: () => Navigator.of(context).push(
@@ -759,15 +747,7 @@ class _HomeScreenState extends State<HomeScreen> {
         await Future.wait([products, categories]);
       },
       child: ListView(padding: const EdgeInsets.all(16), children: [
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: const Color(0xFF176B52), borderRadius: BorderRadius.circular(20)),
-          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('ښه راغلاست!', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.bold)),
-            Text('د خپلې خوښې محصولات په اسانۍ ومومئ.', style: TextStyle(color: Colors.white)),
-          ]),
-        ),
+        const MarketBanner(title: 'ښه راغلاست!', subtitle: 'خپل د خوښې توکي ومومئ او کور ته یې وغواړئ.', icon: Icons.shopping_bag_outlined),
         const SizedBox(height: 16),
         TextField(onChanged: (v) => setState(() => search = v.toLowerCase().trim()),
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'محصول ولټوئ...')),
@@ -779,15 +759,19 @@ class _HomeScreenState extends State<HomeScreen> {
             if (snap.hasError) return const Center(child: Text('کټګورۍ نه لوډېږي'));
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             if (snap.data!.isEmpty) return const Center(child: Text('کټګورۍ لا نه دي اضافه شوي'));
-            return ListView(scrollDirection: Axis.horizontal,
-              children: snap.data!.map((c) => Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: Chip(label: Text(categoryName(c))),
-              )).toList());
+            return ListView(scrollDirection: Axis.horizontal, children: [
+              ChoiceChip(label: const Text('ټول'), selected: category == null,
+                  onSelected: (_) => setState(() => category = null)),
+              for (final c in snap.data!)
+                Padding(padding: const EdgeInsetsDirectional.only(start: 8),
+                  child: ChoiceChip(label: Text(categoryName(c)),
+                    selected: category == c['id'].toString(),
+                    onSelected: (yes) => setState(() => category = yes ? c['id'].toString() : null))),
+            ]);
           },
         )),
         const SizedBox(height: 16),
-        Text('نوي محصولات', style: Theme.of(context).textTheme.titleLarge),
+        Text(category == null && search.isEmpty ? 'نوي محصولات' : 'د لټون پایلې', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 10),
         FutureBuilder(
           future: products,
@@ -795,15 +779,18 @@ class _HomeScreenState extends State<HomeScreen> {
             if (snap.hasError) return Text('د محصولاتو لوستل ناکام شول: ${snap.error}');
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             final list = snap.data!.where((p) =>
+              (category == null || p['category_id'].toString() == category) &&
               p['name'].toString().toLowerCase().contains(search)).toList();
             if (list.isEmpty) return const Padding(
               padding: EdgeInsets.all(24),
-              child: Text('محصولات لا نه دي اضافه شوي.', textAlign: TextAlign.center));
+              child: Text('محصول ونه موندل شو. بله کټګوري یا نوم وټاکئ.', textAlign: TextAlign.center));
             return GridView.builder(
               shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
               itemCount: list.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2, childAspectRatio: .72, crossAxisSpacing: 12, mainAxisSpacing: 12),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: (MediaQuery.sizeOf(context).width / 168).floor().clamp(1, 5).toInt(),
+                mainAxisExtent: 214 + MediaQuery.textScalerOf(context).scale(68),
+                crossAxisSpacing: 12, mainAxisSpacing: 6),
               itemBuilder: (context, i) => ProductCard(product: list[i]));
           },
         ),
@@ -822,25 +809,31 @@ class ProductCard extends StatelessWidget {
     final image = imgs is List && imgs.isNotEmpty ? imgs.first['url']?.toString() : null;
     final stock = (product['stock_qty'] as num?)?.toInt() ?? 0;
     return Card(
-      clipBehavior: Clip.antiAlias, color: Colors.white, elevation: 0,
+      clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(child: image == null
-          ? const Icon(Icons.shopping_bag_outlined, size: 48)
-          : Image.network(image, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported))),
-        Padding(padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
-          child: Text(product['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis)),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Text('${product['price']} AFN',
-            style: const TextStyle(color: Color(0xFF176B52), fontWeight: FontWeight.bold))),
-        Align(alignment: AlignmentDirectional.centerEnd,
-          child: IconButton(
+        Expanded(child: ColoredBox(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          child: image == null
+            ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
+            : Image.network(image, fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined)))),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: Text(product['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700))),
+        Padding(padding: const EdgeInsets.fromLTRB(8, 0, 12, 8),
+          child: Row(children: [
+            Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
+              child: Text('${product['price']} AFN', textDirection: TextDirection.ltr,
+                style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900)))),
+            IconButton.filled(
+              tooltip: stock <= 0 ? 'خلاص شوی' : 'ټوکرۍ ته زیات کړه',
             onPressed: stock <= 0 ? null : () {
               final ok = context.read<CartStore>().add(product);
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                 content: Text(ok ? 'ټوکرۍ ته اضافه شو' : 'په یوه Order کې د یوه دوکان محصولات اخیستل کېږي')));
             },
-            icon: const Icon(Icons.add_shopping_cart))),
+              icon: Icon(stock <= 0 ? Icons.remove_shopping_cart_outlined : Icons.add_rounded)),
+          ])),
       ]),
     );
   }
@@ -1153,13 +1146,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                   ? 'لومړی کیلو: ${zone['base_fee']} AFN؛ هر اضافي پیل شوی کیلو: ${zone['per_kg_fee']} AFN.'
                                   : 'لومړی کیلو: ${zone['base_fee']} AFN؛ هر اضافي پیل شوی کیلو: ${zone['per_kg_fee']} AFN. د ${zone['free_above']} AFN یا تر هغې د لوړو فرمایشونو لپاره Delivery وړیا ده.',
                               style: const TextStyle(
-                                  fontSize: 11, color: Colors.black54),
+                                  fontSize: 11),
                             ),
                           Text('Subtotal: ${cart.total} AFN'),
                           Text('ټولټال: ${cart.total + (deliveryFee ?? 0)} AFN'),
                           const SizedBox(height: 4),
                           const Text('وروستی فیس به Backend د فرمایش پر مهال حسابوي.',
-                              style: TextStyle(fontSize: 11, color: Colors.black54)),
+                              style: TextStyle(fontSize: 11)),
                         ],
                       ),
                     ),
@@ -1251,7 +1244,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(label, style: const TextStyle(color: Colors.black54))),
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
           const SizedBox(width: 12),
           Flexible(
             child: Text(
@@ -1504,7 +1497,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                               eventStatus == status
                                   ? Icons.radio_button_checked
                                   : Icons.check_circle_outline,
-                              color: const Color(0xFF087A50),
+                              color: Theme.of(context).colorScheme.primary,
                             ),
                             title: Text(statusLabel(eventStatus)),
                             trailing: timestamp.isEmpty
@@ -1514,7 +1507,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                                     textDirection: TextDirection.ltr,
                                     style: const TextStyle(
                                       fontSize: 10,
-                                      color: Colors.black54,
+
                                     ),
                                   ),
                           );
@@ -1648,14 +1641,14 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
                 final item = rows[index];
                 final read = item['is_read'] == true;
                 return Card(
-                  color: read ? Colors.white : const Color(0xFFEAF5EF),
+                  color: read ? null : Theme.of(context).colorScheme.primaryContainer,
                   child: ListTile(
                     onTap: () => markRead(item),
                     leading: Icon(
                       read
                           ? Icons.notifications_none
                           : Icons.notifications_active,
-                      color: const Color(0xFF176B52),
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                     title: Text(
                       item['title'].toString(),
@@ -1767,7 +1760,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final user = supabase.auth.currentUser;
     return Scaffold(
-      appBar: AppBar(title: const Text('زما حساب')),
+      appBar: AppBar(title: const Text('زما حساب'), actions: const [AppearanceButton()]),
       body: FutureBuilder<Map<String, dynamic>?>(
         future: profile,
         builder: (context, snap) {
