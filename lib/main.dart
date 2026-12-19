@@ -703,7 +703,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<List<Map<String, dynamic>>> loadProducts() async {
     final rows = await supabase.from('products')
-      .select('id,shop_id,category_id,name,description,unit,price,stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url)')
+      .select('id,shop_id,category_id,name,description,unit,price,stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
       .eq('is_listed', true).order('updated_at', ascending: false).limit(60);
     return List<Map<String, dynamic>>.from(rows)
       .where((p) => p['deleted_at'] == null).toList();
@@ -810,31 +810,274 @@ class ProductCard extends StatelessWidget {
     final stock = (product['stock_qty'] as num?)?.toInt() ?? 0;
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(child: ColoredBox(
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
-          child: image == null
-            ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
-            : Image.network(image, fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined)))),
-        Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-          child: Text(product['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w700))),
-        Padding(padding: const EdgeInsets.fromLTRB(8, 0, 12, 8),
-          child: Row(children: [
-            Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
-              child: Text('${product['price']} AFN', textDirection: TextDirection.ltr,
-                style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900)))),
-            IconButton.filled(
-              tooltip: stock <= 0 ? 'خلاص شوی' : 'ټوکرۍ ته زیات کړه',
-            onPressed: stock <= 0 ? null : () {
-              final ok = context.read<CartStore>().add(product);
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(ok ? 'ټوکرۍ ته اضافه شو' : 'په یوه Order کې د یوه دوکان محصولات اخیستل کېږي')));
-            },
-              icon: Icon(stock <= 0 ? Icons.remove_shopping_cart_outlined : Icons.add_rounded)),
-          ])),
-      ]),
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ProductDetailsScreen(product: product),
+          ),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: ColoredBox(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            child: image == null
+              ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
+              : Image.network(image, fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined)))),
+          Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Text(product['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700))),
+          Padding(padding: const EdgeInsets.fromLTRB(8, 0, 12, 8),
+            child: Row(children: [
+              Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
+                child: Text('${product['price']} AFN', textDirection: TextDirection.ltr,
+                  style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900)))),
+              IconButton.filled(
+                tooltip: stock <= 0 ? 'خلاص شوی' : 'ټوکرۍ ته زیات کړه',
+                onPressed: stock <= 0 ? null : () {
+                  final ok = context.read<CartStore>().add(product);
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(ok ? 'ټوکرۍ ته اضافه شو' : 'په یوه Order کې د یوه دوکان محصولات اخیستل کېږي')));
+                },
+                icon: Icon(stock <= 0 ? Icons.remove_shopping_cart_outlined : Icons.add_rounded)),
+            ])),
+        ]),
+      ),
+    );
+  }
+}
+
+class ProductDetailsScreen extends StatefulWidget {
+  const ProductDetailsScreen({super.key, required this.product});
+  final Map<String, dynamic> product;
+
+  @override
+  State<ProductDetailsScreen> createState() => _ProductDetailsScreenState();
+}
+
+class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
+  late final PageController _pageController;
+  late final List<Map<String, dynamic>> images;
+  int selectedImageIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    final rawImages = widget.product['product_images'];
+    images = rawImages is List
+        ? rawImages
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .where((item) => item['url'] != null && item['url'].toString().isNotEmpty)
+            .toList()
+        : <Map<String, dynamic>>[];
+    images.sort((a, b) =>
+        ((a['sort_order'] as num?)?.toInt() ?? 0)
+            .compareTo((b['sort_order'] as num?)?.toInt() ?? 0));
+    if (images.length > 6) images.removeRange(6, images.length);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void addToCart() {
+    final stock = (widget.product['stock_qty'] as num?)?.toInt() ?? 0;
+    if (stock <= 0) return;
+    final added = context.read<CartStore>().add(widget.product);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(added
+          ? 'ټوکرۍ ته اضافه شو'
+          : 'په یوه Order کې د یوه دوکان محصولات اخیستل کېږي'),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final product = widget.product;
+    final name = product['name']?.toString() ?? 'محصول';
+    final description = product['description']?.toString().trim() ?? '';
+    final price = product['price']?.toString() ?? '0';
+    final stock = (product['stock_qty'] as num?)?.toInt() ?? 0;
+    final unit = switch (product['unit']?.toString()) {
+      'kg' => 'کیلوګرام',
+      'carton' => 'کارتن',
+      _ => 'عدد',
+    };
+    final weight = product['weight_kg'];
+    final hasWeight = weight is num && weight > 0;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('د محصول تفصیل'),
+        actions: const [AppearanceButton()],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: AspectRatio(
+              aspectRatio: 1.05,
+              child: ColoredBox(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                child: images.isEmpty
+                    ? Center(
+                        child: Icon(Icons.image_outlined,
+                            size: 76,
+                            color: Theme.of(context).colorScheme.primary),
+                      )
+                    : PageView.builder(
+                        controller: _pageController,
+                        itemCount: images.length,
+                        onPageChanged: (index) =>
+                            setState(() => selectedImageIndex = index),
+                        itemBuilder: (context, index) => Image.network(
+                          images[index]['url'].toString(),
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => Center(
+                            child: Icon(Icons.image_not_supported_outlined,
+                                size: 60,
+                                color: Theme.of(context).colorScheme.outline),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (images.isNotEmpty) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                'انځور ${selectedImageIndex + 1} / ${images.length}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 76,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: images.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 9),
+                itemBuilder: (context, index) {
+                  final selected = selectedImageIndex == index;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _pageController.animateToPage(
+                      index,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                    ),
+                    child: Container(
+                      width: 76,
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: selected
+                              ? Theme.of(context).colorScheme.primary
+                              : Theme.of(context).colorScheme.outlineVariant,
+                          width: selected ? 2.5 : 1,
+                        ),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: Image.network(
+                          images[index]['url'].toString(),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Icon(
+                              Icons.image_not_supported_outlined),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'د دې محصول نور انځورونه لا نه دي اضافه شوي.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          const SizedBox(height: 18),
+          Text(name, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '$price AFN',
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.start,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        avatar: Icon(
+                          stock > 0 ? Icons.check_circle_outline : Icons.remove_circle_outline,
+                          size: 18,
+                        ),
+                        label: Text(stock > 0 ? 'موجود: $stock' : 'خلاص شوی'),
+                      ),
+                      Chip(
+                        avatar: const Icon(Icons.inventory_2_outlined, size: 18),
+                        label: Text('واحد: $unit'),
+                      ),
+                      if (hasWeight)
+                        Chip(
+                          avatar: const Icon(Icons.scale_outlined, size: 18),
+                          label: Text('وزن: ${weight.toString()} KG'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text('د محصول تشریح',
+              style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                description.isEmpty ? 'د دې محصول تشریح نه ده لیکل شوې.' : description,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            onPressed: stock > 0 ? addToCart : null,
+            icon: const Icon(Icons.add_shopping_cart_outlined),
+            label: Text(stock > 0 ? 'ټوکرۍ ته اضافه کړه' : 'محصول خلاص شوی'),
+          ),
+        ),
+      ),
     );
   }
 }
