@@ -11,6 +11,7 @@ import 'core/secure_auth_storage.dart';
 import 'core/delivery_pricing.dart';
 import 'state/cart_store.dart';
 import 'state/order_tracking.dart';
+import 'widgets/buyer_delivery_otp_card.dart';
 import 'package:qamvio_core/password_policy.dart';
 
 Future<void> main() async {
@@ -1216,7 +1217,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at,note),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(status,rider_id,picked_up_at,delivered_at)',
+          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
         )
         .eq('buyer_id', user.id)
         .order('placed_at', ascending: false)
@@ -1465,14 +1466,23 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                             ),
                             trackingInfoRow(
                               'د لېږد حالت',
-                              buyerDeliveryStatusLabel(
-                                deliveryStatus,
-                                riderAssigned: delivery?['rider_id'] != null,
-                              ),
+                              deliveryStatus == 'assigned'
+                                  ? 'د فرمایش اخیستلو ته انتظار'
+                                  : buyerDeliveryStatusLabel(deliveryStatus),
                             ),
                           ],
                         ),
                       ),
+                      if (delivery != null &&
+                          deliveryStatus == 'picked_up' &&
+                          delivery['id'] != null) ...[
+                        const SizedBox(height: 12),
+                        BuyerDeliveryOtpCard(
+                          key: ValueKey(delivery['id']),
+                          deliveryId: delivery['id'].toString(),
+                          deliveryStatus: deliveryStatus,
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Text(
                         'د فرمایش د حالت تاریخچه',
@@ -1486,7 +1496,6 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                       else
                         ...history.map((entry) {
                           final eventStatus = entry['status']?.toString() ?? '';
-                          final note = entry['note']?.toString() ?? '';
                           final timestamp = buyerTrackingTimestamp(entry['at']);
                           return ListTile(
                             dense: true,
@@ -1498,7 +1507,6 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                               color: const Color(0xFF087A50),
                             ),
                             title: Text(statusLabel(eventStatus)),
-                            subtitle: note.isEmpty ? null : Text(note),
                             trailing: timestamp.isEmpty
                                 ? null
                                 : Text(
