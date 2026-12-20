@@ -57,13 +57,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     expect(latest.search, 'watch');
-    await tester.tap(find.byIcon(Icons.favorite_border));
+    await tester.tap(find.byTooltip('خوښو ته زیات کړه'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('زما خوښې (1)'));
     await tester.pumpAndSettle();
     expect(latest.saved, {'1'});
     expect(latest.search, isEmpty);
-    await tester.tap(find.byIcon(Icons.favorite));
+    await tester.tap(find.byTooltip('له خوښو لرې کړه'));
     await tester.pumpAndSettle();
     expect(find.text('Watch'), findsNothing);
     expect(await SavedProducts('alice').read(), isEmpty);
