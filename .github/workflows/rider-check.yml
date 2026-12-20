@@ -21,6 +21,7 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test test/delivery_dialog_test.dart test/assigned_jobs_test.dart test/appearance_test.dart
       - run: flutter create --platforms=android --org com.qamvio --project-name qamvio_rider .
+      - run: sed -i 's/android:label="qamvio_rider"/android:label="QAMVIO RIDER"/' android/app/src/main/AndroidManifest.xml
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
         with:

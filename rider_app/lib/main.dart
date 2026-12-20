@@ -195,7 +195,7 @@ class _RiderHomeState extends State<RiderHome> {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(appBar: AppBar(title: const MarketTitle('RIDER'), actions: [
       const AppearanceButton(),
-      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await db.auth.signOut(); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
+      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
     ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
