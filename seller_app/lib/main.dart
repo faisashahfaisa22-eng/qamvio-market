@@ -1478,13 +1478,20 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
   }
 
   Future<List<Map<String, dynamic>>> loadProducts() async {
-    final rows = await supabase
+    Future<List<Map<String,dynamic>>> request(bool offers) async => await supabase
         .from('products')
         .select(
-            'id,name,description,unit,price,stock_qty,weight_kg,is_listed,deleted_at,product_images(url,sort_order)')
+            'id,name,description,unit,price,updated_at,${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,deleted_at,product_images(url,sort_order)')
         .eq('shop_id', widget.shop['id'].toString())
         .order('updated_at', ascending: false)
         .limit(100);
+    final List<Map<String, dynamic>> rows;
+    try {
+      rows = await request(true);
+    } on PostgrestException catch (e) {
+      if (e.code != '42703' && e.code != 'PGRST204') rethrow;
+      return (await request(false)).where((p) => p['deleted_at'] == null).toList();
+    }
     return List<Map<String, dynamic>>.from(rows)
         .where((p) => p['deleted_at'] == null)
         .toList();
@@ -1507,6 +1514,30 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
       builder: (_) => AddProductDialog(shopId: widget.shop['id'].toString()),
     );
     if (saved == true && mounted) unawaited(refreshProducts());
+  }
+
+  Future<void> offer(Map<String, dynamic> product) async {
+    final old = product['price'] as int;
+    final regular = product['regular_price'] as int?;
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (_) => OfferDialog(price: old, original: regular),
+    );
+    if (selected == null || !mounted) return;
+    try {
+      final changed = await supabase.from('products').update({
+        'regular_price': regular == null ? old : null,
+        'price': selected,
+      }).eq('id', product['id'].toString()).eq('shop_id', widget.shop['id'].toString())
+        .eq('price', old).eq('updated_at', product['updated_at'].toString())
+        .select('id').single();
+      if (!mounted || changed['id'] != product['id']) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بیه تازه شوه.')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('بیه بدله نه شوه. وروستۍ بیه وګوره او بیا هڅه وکړه.')));
+    }
+    if (mounted) await refreshProducts();
   }
 
   Future<void> editProduct(Map<String, dynamic> product) async {
@@ -1659,11 +1690,16 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                     trailing: PopupMenuButton<String>(
                       onSelected: (action) {
                         if (action == 'edit') editProduct(product);
+                        if (action == 'offer') offer(product);
                         if (action == 'stock') addStock(product);
                         if (action == 'delete') deleteProduct(product);
                       },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
+                      itemBuilder: (_) => [
+                        if (product.containsKey('regular_price') && (product['price'] as int) > 0)
+                          PopupMenuItem(value: 'offer', child: ListTile(dense: true,
+                            leading: const Icon(Icons.local_offer_outlined),
+                            title: Text(product['regular_price'] == null ? 'تخفیف ورکړه' : 'تخفیف ختم کړه'))),
+                        const PopupMenuItem(
                             value: 'edit',
                             child: ListTile(
                               dense: true,
@@ -1873,6 +1909,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: price,
+                  readOnly: widget.product['regular_price'] != null,
                   keyboardType: TextInputType.number,
                   textDirection: TextDirection.ltr,
                   decoration: const InputDecoration(labelText: 'بیه (AFN)'),
@@ -3003,6 +3040,43 @@ class ErrorScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class OfferDialog extends StatefulWidget {
+  const OfferDialog({super.key, required this.price, this.original});
+  final int price;
+  final int? original;
+  @override
+  State<OfferDialog> createState() => _OfferDialogState();
+}
+
+class _OfferDialogState extends State<OfferDialog> {
+  int? proposed;
+  @override
+  Widget build(BuildContext context) {
+    final value = widget.original ?? proposed;
+    final valid = value != null && value > 0 &&
+        (widget.original != null || value < widget.price);
+    return AlertDialog(
+      scrollable: true,
+      title: Text(widget.original == null ? 'تخفیف ورکړه' : 'تخفیف ختم کړه'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('اوسنۍ بیه: ${widget.price} AFN'),
+        if (widget.original == null)
+          TextField(keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'نوې ټیټه بیه (AFN)'),
+            onChanged: (text) => setState(() => proposed = int.tryParse(text.trim()))),
+        if (valid) Text('له تایید وروسته بیه: $value AFN'),
+        if (valid && widget.original == null) Text('تخفیف: ${widget.price - value} AFN'),
+        if (widget.original == null) const Text('تخفیف تر هغه پاتې کېږي چې پخپله یې ختم کړې.'),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('بېرته')),
+        FilledButton(onPressed: valid ? () => Navigator.pop(context, value) : null,
+          child: const Text('بیه تایید کړه')),
+      ],
     );
   }
 }

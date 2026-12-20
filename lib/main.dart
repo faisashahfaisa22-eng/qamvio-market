@@ -1,3 +1,4 @@
+import 'widgets/shop_panel.dart';
 import 'state/catalog.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
@@ -674,7 +675,7 @@ class _MarketShellState extends State<MarketShell> {
         home.currentState?.selectCategory(id);
       }),
       const CartScreen(),
-      const BuyerOrdersScreen(),
+      BuyerOrdersScreen(active: index == 3),
       const ProfileScreen(),
     ];
     return Scaffold(
@@ -712,8 +713,9 @@ Future<List<Product>> fetchCategories() async => await supabase.from('categories
 
 Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
     filters.page(offset, (ids, start, end) async {
+      Future<List<Product>> request(bool offers) async {
       var q = supabase.from('products')
-        .select('id,shop_id,category_id,name,description,unit,price,stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
+        .select('id,shop_id,category_id,name,description,unit,price,${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
         .eq('is_listed', true).isFilter('deleted_at', null);
       if (filters.category != null) q = q.eq('category_id', filters.category!);
       if (filters.available) q = q.gte('stock_qty', 1);
@@ -724,6 +726,13 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
           : q.order('price', ascending: filters.order == PriceOrder.low)
               .order('updated_at', ascending: false);
       return await sorted.order('id').range(start, end);
+      }
+      try {
+        return await request(true);
+      } on PostgrestException catch (e) {
+        if (e.code != '42703' && e.code != 'PGRST204') rethrow;
+        return request(false);
+      }
     });
 
 class _HomeScreenState extends State<HomeScreen> {
@@ -966,6 +975,13 @@ class ProductCard extends StatelessWidget {
                 onPressed: onSave,
                 icon: Icon(saved ? Icons.favorite : Icons.favorite_border,
                   color: saved ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary))),
+            if (stock > 0 && product['regular_price'] is num)
+              PositionedDirectional(bottom: 6, start: 6, child: Material(
+                color: Theme.of(context).colorScheme.primary,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text('${(product['regular_price'] as num) - (product['price'] as num)} AFN تخفیف',
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onPrimary))))),
             if (stock <= 0)
               PositionedDirectional(bottom: 6, start: 6, child: Material(
                 color: Theme.of(context).colorScheme.errorContainer,
@@ -1185,6 +1201,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (product['regular_price'] != null)
+                    Text("${product['regular_price']} AFN", textDirection: TextDirection.ltr,
+                      style: const TextStyle(decoration: TextDecoration.lineThrough)),
                   Text(
                     '$price AFN',
                     textDirection: TextDirection.ltr,
@@ -1223,6 +1242,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             ),
           ),
           const SizedBox(height: 14),
+          if (product['shop_id'] != null && product['is_listed'] == true)
+            ShopPanel(shopId: product['shop_id'].toString()),
+          const SizedBox(height: 12),
           Text('د محصول تشریح',
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
@@ -1407,13 +1429,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           .select('id')
           .single();
 
-      final result = await supabase.rpc('qm_place_order', params: {
+      final result = await supabase.rpc(
+        cart.items.any((item) => item.containsKey('regular_price'))
+          ? 'qm_place_quoted_order' : 'qm_place_order', params: {
         'p_shop_id': cart.items.first['shop_id'].toString(),
         'p_address_id': address['id'].toString(),
         'p_items': cart.items
             .map((item) => {
                   'product_id': item['id'].toString(),
                   'qty': item['qty'],
+                  'expected_price': item['price'],
                 })
             .toList(),
         'p_note': note.text.trim().isEmpty ? null : note.text.trim(),
@@ -1445,7 +1470,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = e is PostgrestException && e.message == 'Price changed'
+        ? 'بیه بدله شوې ده. فرمایش ثبت نه شو. لېست تازه او توکي بیا ټوکرۍ ته زیات کړه.' : e.toString());
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1604,7 +1630,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 }
 
 class BuyerOrdersScreen extends StatefulWidget {
-  const BuyerOrdersScreen({super.key});
+  const BuyerOrdersScreen({super.key, this.active = true});
+  final bool active;
 
   @override
   State<BuyerOrdersScreen> createState() => _BuyerOrdersScreenState();
@@ -1614,10 +1641,44 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
   late Future<List<Map<String, dynamic>>> orders;
   String statusFilter = 'all';
 
+  final reviewed = <String>{};
+  Timer? timer;
+  bool checking = false;
+  bool stale = false;
+
   @override
   void initState() {
     super.initState();
     orders = loadOrders();
+    timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (widget.active && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ModalRoute.of(context)?.isCurrent == true) refreshOrders();
+    });
+  }
+
+  @override
+  void didUpdateWidget(BuyerOrdersScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) refreshOrders();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> review(String id) async {
+    final result = await showDialog<bool>(context: context, barrierDismissible: false,
+      builder: (_) => ReviewDialog(submit: (score, comment) async {
+        await supabase.rpc('qm_buyer_submit_review', params: {
+          'p_order_id': id, 'p_rating': score, 'p_comment': comment,
+        });
+      }));
+    if (!mounted || result == null) return;
+    setState(() => reviewed.add(id));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+      result ? 'ستاسې نظر ثبت شو.' : 'مخکې مو دې فرمایش ته نظر ورکړی دی.')));
   }
 
   Future<List<Map<String, dynamic>>> loadOrders() async {
@@ -1635,12 +1696,15 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
   }
 
   Future<void> refreshOrders() async {
-    final next = loadOrders();
-    setState(() => orders = next);
+    if (checking) return;
+    checking = true;
     try {
-      await next;
+      final next = await loadOrders().timeout(const Duration(seconds: 15));
+      if (mounted) setState(() { orders = Future.value(next); stale = false; });
     } catch (_) {
-      // FutureBuilder displays the request error.
+      if (mounted) setState(() => stale = true);
+    } finally {
+      checking = false;
     }
   }
 
@@ -1753,7 +1817,10 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('زما فرمایشونه')),
+      appBar: AppBar(title: const Text('زما فرمایشونه'), actions: [
+        if (stale) const Tooltip(message: 'تازه معلومات نه دي ترلاسه شوي', child: Icon(Icons.cloud_off)),
+        IconButton(onPressed: refreshOrders, tooltip: 'تازه کړه', icon: const Icon(Icons.refresh)),
+      ]),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: orders,
         builder: (context, state) {
@@ -1827,6 +1894,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
                   child: ExpansionTile(
+                    key: PageStorageKey(order['id']),
                     title: Text('Order ${order['order_no']}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
@@ -1834,6 +1902,11 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                     ),
                     childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     children: [
+                      if (status == 'delivered')
+                        OutlinedButton.icon(
+                          onPressed: reviewed.contains(order['id']) ? null : () => review(order['id'].toString()),
+                          icon: const Icon(Icons.star_outline),
+                          label: Text(reviewed.contains(order['id']) ? 'نظر ثبت شوی' : 'دوکان ته ستوري ورکړه')),
                       ...items.map((item) => ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
