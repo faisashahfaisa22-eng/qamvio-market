@@ -39,8 +39,21 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.qm_rider_order_details_v2()
       WHERE delivery_id=delivery AND cod_to_collect=500 AND delivery_status='assigned')
     THEN RAISE EXCEPTION 'COD job missing'; END IF;
+  IF public.qm_rider_report_location(delivery,34.4,70.4) IS DISTINCT FROM 'not_active'
+    THEN RAISE EXCEPTION 'Location allowed before pickup'; END IF;
   IF public.qm_rider_update_delivery(delivery,'picked_up') IS DISTINCT FROM 'picked_up'
     THEN RAISE EXCEPTION 'Pickup failed'; END IF;
+  IF public.qm_rider_report_location(delivery,34.4,70.4) IS DISTINCT FROM 'ok'
+    OR public.qm_rider_report_location(delivery,0,0) IS DISTINCT FROM 'out_of_range'
+    THEN RAISE EXCEPTION 'Location upload or bounds check failed'; END IF;
+  IF public.qm_rider_report_location(delivery,34.5,70.4) IS DISTINCT FROM 'too_frequent'
+    THEN RAISE EXCEPTION 'Location rate limit failed'; END IF;
+  BEGIN
+    PERFORM public.qm_buyer_get_rider_location(delivery);
+    RAISE EXCEPTION 'Non-owner could read location';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Delivery not found' THEN RAISE; END IF;
+  END;
   BEGIN
     PERFORM public.qm_buyer_get_delivery_otp(delivery);
     RAISE EXCEPTION 'Non-owner could read OTP';
@@ -49,6 +62,8 @@ BEGIN
   END;
 
   PERFORM set_config('request.jwt.claim.sub',buyer::text,true);
+  IF (public.qm_buyer_get_rider_location(delivery)->>'status') IS DISTINCT FROM 'live'
+    THEN RAISE EXCEPTION 'Buyer cannot track active delivery'; END IF;
   PERFORM d.id,d.status,d.picked_up_at,d.delivered_at,h.status,h.at,p.method,p.status,p.amount
     FROM public.deliveries d JOIN public.order_status_history h ON h.order_id=d.order_id
     JOIN public.payments p ON p.order_id=d.order_id
@@ -103,6 +118,8 @@ BEGIN
     IF SQLERRM <> 'Only active picked-up deliveries can be completed' THEN RAISE; END IF;
   END;
   RESET ROLE;
+  IF EXISTS (SELECT 1 FROM qamvio_private.rider_live_location WHERE delivery_id=delivery)
+    THEN RAISE EXCEPTION 'Completed delivery kept location'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.admin_audit_logs WHERE actor_id=admin_user
       AND action='delivery_otp_reset' AND entity_id=delivery)
     OR NOT EXISTS (SELECT 1 FROM public.payments WHERE order_id=ord AND status='collected')
