@@ -789,7 +789,7 @@ class _HomeScreenState extends State<HomeScreen> {
               itemCount: list.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: (MediaQuery.sizeOf(context).width / 168).floor().clamp(1, 5).toInt(),
-                mainAxisExtent: 214 + MediaQuery.textScalerOf(context).scale(68),
+                mainAxisExtent: 246 + MediaQuery.textScalerOf(context).scale(86),
                 crossAxisSpacing: 12, mainAxisSpacing: 6),
               itemBuilder: (context, i) => ProductCard(product: list[i]));
           },
@@ -805,17 +805,21 @@ class ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    void openDetails() {
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => ProductDetailsScreen(product: product),
+        ),
+      );
+    }
+
     final imgs = product['product_images'];
     final image = imgs is List && imgs.isNotEmpty ? imgs.first['url']?.toString() : null;
     final stock = (product['stock_qty'] as num?)?.toInt() ?? 0;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => ProductDetailsScreen(product: product),
-          ),
-        ),
+        onTap: openDetails,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(child: ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerLow,
@@ -840,6 +844,25 @@ class ProductCard extends StatelessWidget {
                 },
                 icon: Icon(stock <= 0 ? Icons.remove_shopping_cart_outlined : Icons.add_rounded)),
             ])),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: TextButton(
+              onPressed: openDetails,
+              style: TextButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('تفصیل وګوره'),
+                  SizedBox(width: 6),
+                  Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                ]),
+              ),
+            ),
+          ),
         ]),
       ),
     );

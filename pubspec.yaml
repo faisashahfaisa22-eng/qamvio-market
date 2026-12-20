@@ -1,7 +1,7 @@
 name: qamvio_market
 description: QAMVIO MARKET Flutter application
 publish_to: "none"
-version: 1.0.3+5
+version: 1.0.4+6
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
