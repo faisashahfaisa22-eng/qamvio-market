@@ -254,10 +254,10 @@ class _RiderHomeState extends State<RiderHome> {
         const SizedBox(height: 20),
         FilledButton(onPressed: busy ? null : () => run(() async { await db.auth.signInWithPassword(email: email.text.trim(), password: password.text); await load(); }), child: const Text('حساب ته ننوځه')),
         const SizedBox(height: 12),
-        const Text('د ډرایور حساب د اډمین له تایید وروسته فعالېږي.', textAlign: TextAlign.center),
+        const Text('د QAMVIO Market ایمیل او پاسورډ وکاروه. که حساب نه لرې، لومړی یې په Market کې جوړ کړه.', textAlign: TextAlign.center),
       ] else if (!riderReady) ...[
         if (needsApproval)
-          RiderPhoneSetup(key: ValueKey(db.auth.currentUser!.id)),
+          RiderApplication(key: ValueKey(db.auth.currentUser!.id), refresh: refresh),
         OutlinedButton.icon(
           onPressed: busy ? null : refresh,
           icon: const Icon(Icons.refresh),
@@ -386,35 +386,30 @@ class _RiderHomeState extends State<RiderHome> {
   }
 }
 
-class RiderPhoneSetup extends StatefulWidget {
-  const RiderPhoneSetup({super.key});
-
+class RiderApplication extends StatefulWidget {
+  const RiderApplication({super.key, required this.refresh});
+  final Future<void> Function() refresh;
   @override
-  State<RiderPhoneSetup> createState() => _RiderPhoneSetupState();
+  State<RiderApplication> createState() => _RiderApplicationState();
 }
 
-class _RiderPhoneSetupState extends State<RiderPhoneSetup> {
-  final auth = Supabase.instance.client.auth;
+class _RiderApplicationState extends State<RiderApplication> {
   final phone = TextEditingController();
-  final code = TextEditingController();
-  String? sentTo;
-  String? message;
+  Map<String, dynamic>? info;
+  String? zone, message;
   bool working = false;
-  late final String accountId;
-  late bool verified;
+  Timer? timer;
 
   @override
   void initState() {
     super.initState();
-    final user = auth.currentUser!;
-    accountId = user.id;
-    verified = user.phoneConfirmedAt != null && (user.phone ?? '').isNotEmpty;
+    request();
   }
 
   @override
   void dispose() {
+    timer?.cancel();
     phone.dispose();
-    code.dispose();
     super.dispose();
   }
 
@@ -424,111 +419,79 @@ class _RiderPhoneSetupState extends State<RiderPhoneSetup> {
         (m) => (eastern.indexOf(m[0]!) % 10).toString());
   }
 
-  Future<void> submit({bool resend = false}) async {
-    if (working || auth.currentUser?.id != accountId) return;
-    final sending = sentTo == null || resend;
-    var number = sentTo ?? digits(phone.text).replaceAll(RegExp(r'[\s()-]'), '');
-    if (number.startsWith('0093')) number = number.substring(2);
-    if (number.startsWith('07')) number = '93${number.substring(1)}';
-    if (number.startsWith('93')) number = '+$number';
-    if (!RegExp(r'^\+937[0-9]{8}$').hasMatch(number)) {
-      setState(() => message = 'د افغانستان شمېره داسې ولیکه 07XXXXXXXX');
-      return;
-    }
-    final token = digits(code.text.trim());
-    if (!sending && !RegExp(r'^[0-9]{4,10}$').hasMatch(token)) {
-      setState(() => message = 'د SMS کوډ ولیکه.');
-      return;
+  Future<void> request({bool submit = false}) async {
+    if (working) return;
+    final params = <String, dynamic>{};
+    if (submit) {
+      var number = digits(phone.text).replaceAll(RegExp(r'[\s()-]'), '');
+      if (number.startsWith('0093')) number = number.substring(2);
+      if (number.startsWith('07')) number = '93${number.substring(1)}';
+      if (number.startsWith('93')) number = '+$number';
+      if (!RegExp(r'^\+937[0-9]{8}$').hasMatch(number) || zone == null) {
+        setState(() => message = 'سمه شمېره ولیکه او سیمه وټاکه.');
+        return;
+      }
+      params.addAll({'p_phone': number, 'p_zone': zone});
     }
     setState(() { working = true; message = null; });
     try {
-      if (sending) {
-        await auth.updateUser(UserAttributes(phone: number));
-        if (!mounted || auth.currentUser?.id != accountId) return;
-        code.clear();
-        setState(() => sentTo = number);
-      } else {
-        await auth.verifyOTP(phone: number, token: token, type: OtpType.phoneChange);
-        if (!mounted || auth.currentUser?.id != accountId) return;
-        final user = (await auth.getUser()).user;
-        if (!mounted) return;
-        setState(() {
-          verified = user?.id == accountId && user?.phoneConfirmedAt != null &&
-              user?.phone?.replaceAll('+', '') == number.substring(1);
-          if (!verified) message = 'شمېره لا نه ده تایید شوې. بیا هڅه وکړه.';
-        });
-      }
-    } on AuthException catch (e) {
+      final result = await Supabase.instance.client.rpc('qm_rider_application', params: params);
       if (!mounted) return;
-      final detail = e.message.toLowerCase();
-      setState(() {
-        if (e.statusCode == '429' || detail.contains('rate limit') || detail.contains('seconds')) {
-          message = 'لږ انتظار وکړه او بیا هڅه وکړه.';
-        } else if (detail.contains('disabled') || detail.contains('provider')) {
-          message = 'د SMS خدمت ته لاسرسی نشته. له اډمین سره اړیکه ونیسه.';
-        } else {
-          message = sending
-              ? 'کوډ ونه لېږل شو. شمېره او د SMS خدمت وګوره.'
-              : 'کوډ تایید نه شو. کوډ وګوره یا نوی کوډ وغواړه.';
-        }
-      });
+      info = Map<String, dynamic>.from(result as Map);
+      final zones = info!['zones'] as List;
+      if (!zones.any((z) => z['id'] == zone)) {
+        zone = zones.length == 1 ? zones.first['id'] as String : null;
+      }
+      if (phone.text.isEmpty) phone.text = info!['phone'] ?? '';
+      if (info!['status'] == 'approved') await widget.refresh();
+    } on PostgrestException catch (e) {
+      message = e.message.contains('Confirm email') ? 'لومړی خپل ایمیل تایید کړه.' : 'غوښتنه ونه ارزول شوه. بیا هڅه وکړه.';
     } catch (_) {
-      if (mounted) setState(() => message = 'اړیکه وګوره او بیا هڅه وکړه.');
+      message = 'انټرنېټ وګوره او بیا هڅه وکړه.';
     } finally {
-      if (mounted) setState(() => working = false);
+      if (mounted) {
+        timer?.cancel();
+        if (info?['status'] == 'pending') {
+          timer = Timer(const Duration(seconds: 30), () => request());
+        }
+        setState(() => working = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Card(child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('د ډرایور حساب', style: Theme.of(context).textTheme.titleLarge),
+    final status = info?['status'];
+    final zones = info?['zones'] as List? ?? [];
+    return Card(child: Padding(padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('د ډرایور غوښتنه', style: Theme.of(context).textTheme.titleLarge),
+        if (info != null) Text(info!['email'], textDirection: TextDirection.ltr),
+        if (status == 'pending') ...[
+          Text(info!['phone'], textDirection: TextDirection.ltr),
+          const Text('غوښتنه اډمین ته ورسېده. د تایید په انتظار کې ده.'),
+        ] else if (status == 'approved')
+          const Text('غوښتنه تایید شوې ده. د ډرایور اجازه بیا وګوره.')
+        else if (info != null) ...[
+          if (status == 'denied') const Text('غوښتنه رد شوه. معلومات سم کړه او بیا یې واستوه.'),
+          const Text('اډمین به ستا ایمیل، شمېره او سیمه وګوري. د SMS کوډ ته اړتیا نشته.'),
           const SizedBox(height: 12),
-          if (verified)
-            const Text('شمېره تایید شوې ده. د ډرایور د فعالولو لپاره د اډمین اجازه پکار ده.')
-          else ...[
-            const Text('د خپل اوسني حساب لپاره خپله د موبایل شمېره تایید کړه. وروسته اډمین د ډرایور اجازه درکوي.'),
-            const SizedBox(height: 16),
-            if (sentTo == null)
-              TextField(
-                controller: phone, keyboardType: TextInputType.phone,
-                enabled: !working, textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(labelText: 'د موبایل شمېره',
-                    hintText: '07XXXXXXXX', border: OutlineInputBorder()),
-              )
-            else ...[
-              Text(sentTo!, textDirection: TextDirection.ltr),
-              const SizedBox(height: 8),
-              TextField(
-                controller: code, keyboardType: TextInputType.number,
-                enabled: !working, textDirection: TextDirection.ltr,
-                autofillHints: const [AutofillHints.oneTimeCode],
-                decoration: const InputDecoration(labelText: 'د SMS کوډ',
-                    border: OutlineInputBorder()),
-              ),
-            ],
-            if (message != null)
-              Text(message!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            const SizedBox(height: 12),
-            if (working) const LinearProgressIndicator(),
-            FilledButton(
-              onPressed: working ? null : () => submit(),
-              child: Text(sentTo == null ? 'د SMS کوډ راولېږه' : 'شمېره تایید کړه'),
-            ),
-            if (sentTo != null) ...[
-              TextButton(onPressed: working ? null : () => submit(resend: true),
-                  child: const Text('کوډ بیا راولېږه')),
-              TextButton(onPressed: working ? null : () => setState(() {
-                sentTo = null; message = null; code.clear();
-              }), child: const Text('شمېره بدله کړه')),
-            ],
-          ],
-        ]),
-      )),
-    );
+          TextField(controller: phone, keyboardType: TextInputType.phone,
+            textDirection: TextDirection.ltr, enabled: !working,
+            decoration: const InputDecoration(labelText: 'د موبایل شمېره', hintText: '07XXXXXXXX')),
+          const SizedBox(height: 12),
+          if (zones.isEmpty) const Text('فعاله سیمه نشته. له اډمین سره اړیکه ونیسه.')
+          else DropdownButtonFormField<String>(initialValue: zone, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'د رسولو سیمه'),
+            items: [for (final z in zones) DropdownMenuItem<String>(value: z['id'], child: Text(z['name']))],
+            onChanged: working ? null : (v) => setState(() => zone = v)),
+          FilledButton(onPressed: working || zone == null ? null : () => request(submit: true),
+            child: const Text('اډمین ته غوښتنه ولېږه')),
+        ],
+        if (working) const LinearProgressIndicator(),
+        if (message != null) Text(message!),
+        if (message != null || status == 'pending' || zones.isEmpty)
+          TextButton(onPressed: working ? null : () => request(), child: const Text('حالت تازه کړه')),
+      ])));
   }
 }

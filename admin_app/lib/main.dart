@@ -367,6 +367,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                RiderRequests(onReviewed: refreshRiderPresence),
                 FutureBuilder<Map<String, dynamic>>(
                   future: riderPresenceFuture,
                   builder: (context, presenceSnapshot) {
@@ -720,4 +721,91 @@ class ErrorScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+class RiderRequests extends StatefulWidget {
+  const RiderRequests({super.key, required this.onReviewed});
+  final Future<void> Function() onReviewed;
+  @override
+  State<RiderRequests> createState() => _RiderRequestsState();
+}
+
+class _RiderRequestsState extends State<RiderRequests> {
+  Timer? timer;
+  List<dynamic>? rows;
+  bool busy = false;
+  String? failure;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+    timer = Timer.periodic(const Duration(seconds: 30), (_) => load());
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> load({String? id, bool? approve}) async {
+    if (busy) return;
+    setState(() { busy = true; failure = null; });
+    try {
+      final result = await supabase.rpc('qm_admin_rider_requests', params: {
+        if (id != null) 'p_request': id,
+        if (id != null) 'p_approve': approve,
+      });
+      if (!mounted) return;
+      rows = List<dynamic>.from(result as List);
+      if (id != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(approve == true ? 'ډرایور فعال شو.' : 'غوښتنه رد شوه.')));
+        await widget.onReviewed();
+      }
+    } catch (_) {
+      failure = 'غوښتنې تازه کړه او د حساب او سیمې حالت وګوره.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> decide(Map row, bool approve) async {
+    final label = approve ? 'تایید' : 'رد';
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('غوښتنه $label کوې؟'),
+      content: SingleChildScrollView(child: Text(
+        "${row['email']}\n${row['phone']}\n${row['zone']}\n"
+        "شمېره په SMS نه ده تایید شوې. د تایید مخکې له ډرایور سره اړیکه ونیسه.")),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('بېرته')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(label)),
+      ],
+    ));
+    if (mounted && ok == true) await load(id: row['id'], approve: approve);
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(child: Column(children: [
+    ListTile(leading: const Icon(Icons.delivery_dining),
+      title: Text("د ډرایورانو غوښتنې (${rows?.length ?? '…'})"),
+      trailing: IconButton(onPressed: busy ? null : () => load(), icon: const Icon(Icons.refresh))),
+    if (busy) const LinearProgressIndicator(),
+    if (failure != null) Text(failure!),
+    for (final row in rows ?? const [])
+      Padding(padding: const EdgeInsets.all(14), child: Column(children: [
+        Text(row['email'], textDirection: TextDirection.ltr),
+        SelectableText(row['phone'], textDirection: TextDirection.ltr),
+        Text(row['zone']),
+        if (row['self'] == true) const Text('بل اډمین باید دا غوښتنه وارزوي.')
+        else Wrap(spacing: 10, children: [
+          FilledButton(onPressed: busy ? null : () => decide(row, true),
+            child: const Text('تایید (Approve)')),
+          OutlinedButton(onPressed: busy ? null : () => decide(row, false),
+            child: const Text('رد (Deny)')),
+        ]),
+        const Divider(),
+      ])),
+  ]));
 }
