@@ -1,3 +1,4 @@
+import 'widgets/market_sections.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'widgets/photo_viewer.dart';
@@ -463,6 +464,9 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
                 ),
                 const SizedBox(height: 18),
                 FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xffffd633),
+                    foregroundColor: Colors.black, minimumSize: const Size.fromHeight(50),
+                    shape: const StadiumBorder()),
                   onPressed: busy ? null : submit,
                   child: Text(busy ? 'لږ صبر وکړئ...' : (isRegister ? 'حساب جوړ کړه' : 'Login')),
                 ),
@@ -747,9 +751,49 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
       }
     });
 
+Future<List<Map<String, dynamic>>> loadZones() async {
+    final rows = await supabase
+        .from('delivery_zones')
+        .select('id,name,province,district,base_fee,per_kg_fee,free_above,min_order')
+        .eq('is_active', true)
+        .order('province')
+        .order('district');
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
 class _HomeScreenState extends State<HomeScreen> {
   late final history = SearchHistory(widget.account);
   bool deals = false;
+  bool browseAll = false;
+  late Future<List<Product>> highlights;
+
+  Future<List<Product>> loadOffers() async {
+    try {
+      return await widget.fetchProducts(const CatalogQuery(deals: true, available: true), 0);
+    } catch (_) {
+      return <Product>[];
+    }
+  }
+
+  void showAreas() {
+    final areas = loadZones();
+    showModalBottomSheet<void>(context: context, showDragHandle: true,
+      builder: (_) => SafeArea(child: Column(children: [
+        Text('د رسولو سیمې', style: Theme.of(context).textTheme.titleLarge),
+        const Text('وروستی فیس د فرمایش پر مهال ښودل کېږي.'),
+        Expanded(child: FutureBuilder<List<Product>>(future: areas, builder: (_, snap) {
+          if (snap.hasError) return const Center(child: Text('سیمې پورته نه شوې، بیا هڅه وکړئ.'));
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          if (snap.data!.isEmpty) return const Center(child: Text('فعاله سیمه نشته.'));
+          return ListView(children: [
+            for (final z in snap.data!)
+              ListTile(leading: const Icon(Icons.location_on_outlined),
+                title: Text([z['province'], z['district'], z['name']].whereType<String>().toSet().join('، ')),
+                subtitle: Text("بنسټیز فیس ${z['base_fee']} AFN")),
+          ]);
+        })),
+      ])));
+  }
 
   Future<void> remember() async {
     final value = search.text;
@@ -811,6 +855,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     categories = widget.fetchCategories();
+    highlights = loadOffers();
     restore();
     reload();
   }
@@ -882,6 +927,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void selectCategory(String? id) {
+    browseAll = false;
     search.clear();
     category = id;
     available = onlySaved = deals = false;
@@ -897,19 +943,14 @@ class _HomeScreenState extends State<HomeScreen> {
       IconButton(tooltip: 'خبرتیاوې', onPressed: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const BuyerNotificationsScreen())),
         icon: const Icon(Icons.notifications_none)),
-    ]),
-    body: RefreshIndicator(
-      onRefresh: () async {
-        categories = widget.fetchCategories();
-        await reload();
-      },
-      child: CustomScrollView(
-        controller: scroll,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              TextField(controller: search, textInputAction: TextInputAction.search,
+    ], bottom: PreferredSize(preferredSize: const Size.fromHeight(76),
+      child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(gradient: LinearGradient(
+          colors: Theme.of(context).brightness == Brightness.dark
+            ? const [Color(0xff163d39), Color(0xff482e42)]
+            : const [Color(0xffffebd7), Color(0xffffc9e6)])),
+        child: Row(children: [
+          Expanded(child: TextField(controller: search, textInputAction: TextInputAction.search,
                 onChanged: (_) {
                   if (sharedProductId(search.text) != null) {
                     onlySaved = deals = available = false;
@@ -922,12 +963,35 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
                 onSubmitted: (_) { remember(); reload(); },
                 decoration: InputDecoration(prefixIcon: const Icon(Icons.search),
-                  hintText: 'محصول ولټوئ...',
+                  hintText: 'محصول ولټوئ...', filled: true,
+                  fillColor: Theme.of(context).colorScheme.surface,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(40)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(40),
+                    borderSide: BorderSide(color: Theme.of(context).colorScheme.outline)),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(40),
+                    borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2)),
                   suffixIcon: search.text.isEmpty ? IconButton(
                     tooltip: 'وروستي لټونونه', icon: const Icon(Icons.history), onPressed: showHistory) : IconButton(
                     tooltip: 'لټون پاک کړه', icon: const Icon(Icons.close),
-                    onPressed: () { search.clear(); reload(); }))),
-              const SizedBox(height: 8),
+                    onPressed: () { search.clear(); reload(); })))),
+          const SizedBox(width: 8),
+          IconButton.filled(tooltip: 'د رسولو سیمې', onPressed: showAreas,
+            style: IconButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.surface,
+              foregroundColor: Theme.of(context).colorScheme.onSurface, minimumSize: const Size.square(50)),
+            icon: const Icon(Icons.location_on_outlined)),
+        ])))),
+    body: RefreshIndicator(
+      onRefresh: () async {
+        categories = widget.fetchCategories();
+        highlights = loadOffers();
+        await reload();
+      },
+      child: CustomScrollView(
+        controller: scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SizedBox(height: 50, child: FutureBuilder<List<Product>>(
                 future: categories,
                 builder: (context, snap) {
@@ -966,6 +1030,27 @@ class _HomeScreenState extends State<HomeScreen> {
                     reload();
                   }),
               ]),
+              if (search.text.isEmpty && category == null && !available && !deals &&
+                  !onlySaved && order == PriceOrder.recent && rows.isNotEmpty)
+                if (browseAll)
+                  TextButton(onPressed: () => setState(() => browseAll = false),
+                    child: const Text('بېرته نویو توکو ته'))
+                else
+                  FutureBuilder<List<Product>>(future: categories, builder: (_, groups) =>
+                    FutureBuilder<List<Product>>(future: highlights, builder: (_, offers) =>
+                      MarketSections(products: rows, categories: groups.data ?? const [],
+                        offers: offers.data ?? const [], openCategory: selectCategory,
+                        openProduct: (p) => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => ProductDetailsScreen(product: p))),
+                        showAll: () {
+                          scroll.jumpTo(0);
+                          setState(() => browseAll = true);
+                        },
+                        showOffers: () {
+                          scroll.jumpTo(0);
+                          deals = true;
+                          reload();
+                        }))),
               Row(children: [
                 Expanded(child: Text(deals ? 'تخفیفونه' : onlySaved ? 'زما خوښې' : category != null || search.text.isNotEmpty
                   ? 'پایلې' : 'محصولات', style: Theme.of(context).textTheme.titleLarge)),
@@ -1523,16 +1608,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void initState() {
     super.initState();
     zonesFuture = loadZones();
-  }
-
-  Future<List<Map<String, dynamic>>> loadZones() async {
-    final rows = await supabase
-        .from('delivery_zones')
-        .select('id,name,province,district,base_fee,per_kg_fee,free_above,min_order')
-        .eq('is_active', true)
-        .order('province')
-        .order('district');
-    return List<Map<String, dynamic>>.from(rows);
   }
 
   Map<String, dynamic>? findZone(List<Map<String, dynamic>> zones) {
