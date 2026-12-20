@@ -23,13 +23,14 @@ class SavedProducts {
 
 class CatalogQuery {
   const CatalogQuery({
-    this.search = '', this.category, this.available = false,
+    this.search = '', this.category, this.available = false, this.deals = false,
     this.order = PriceOrder.recent, this.saved,
   });
 
   final String search;
   final String? category;
   final bool available;
+  final bool deals;
   final PriceOrder order;
   final Set<String>? saved;
   static const pageSize = 24;
@@ -55,4 +56,64 @@ class CatalogQuery {
     });
     return rows;
   }
+}
+
+class SearchHistory {
+  SearchHistory(String user) : key = 'market.history.v1.$user';
+  final String key;
+
+  Future<List<String>> read() async =>
+      (await SharedPreferences.getInstance()).getStringList(key) ?? [];
+
+  Future<void> remember(String input) async {
+    final term = input.trim();
+    if (term.isEmpty || term.length > 120) return;
+    final prefs = await SharedPreferences.getInstance();
+    final previous = prefs.getStringList(key) ?? [];
+    final next = [term, ...previous.where((v) => v.toLowerCase() != term.toLowerCase())];
+    if (!await prefs.setStringList(key, next.take(10).toList())) {
+      throw StateError('History unavailable');
+    }
+  }
+
+  Future<void> clear() async {
+    if (!await (await SharedPreferences.getInstance()).remove(key)) {
+      throw StateError('History unavailable');
+    }
+  }
+}
+
+String? sharedProductId(String term) => RegExp(
+  r'\bQM-P-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b',
+  caseSensitive: false,
+).firstMatch(term)?.group(1)?.toLowerCase();
+
+String productMessage(Product p) => [
+  'QAMVIO MARKET',
+  p['name'].toString(),
+  "${p['price']} AFN",
+  'د محصول موندلو لپاره دا کوډ په QAMVIO MARKET کې ولټوه',
+  "QM-P-${p['id']}",
+].join('\n');
+
+Set<String> titleWords(Product p) => p['name'].toString().toLowerCase()
+    .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
+    .where((word) => word.length >= 3).toSet();
+
+List<Product> relatedProducts(Product current, List<Product> candidates) {
+  final words = titleWords(current);
+  final scores = <String, int>{};
+  final results = <Product>[];
+  for (final p in candidates) {
+    final id = p['id'].toString();
+    if (id == current['id'] || scores.containsKey(id) || p['deleted_at'] != null ||
+        p['is_listed'] != true || (p['stock_qty'] as num? ?? 0) < 1) continue;
+    final shared = words.intersection(titleWords(p)).length;
+    final category = current['category_id'] != null && current['category_id'] == p['category_id'];
+    if (!category && shared == 0) continue;
+    scores[id] = shared * 3 + (category ? 2 : 0) + (current['shop_id'] == p['shop_id'] ? 1 : 0);
+    results.add(p);
+  }
+  results.sort((a,b) => scores[b['id']]!.compareTo(scores[a['id']]!));
+  return results.take(6).toList();
 }

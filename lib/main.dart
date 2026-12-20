@@ -1,3 +1,5 @@
+import 'package:share_plus/share_plus.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'widgets/photo_viewer.dart';
 import 'widgets/shop_panel.dart';
 import 'state/catalog.dart';
@@ -719,8 +721,17 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
         .select('id,shop_id,category_id,name,description,unit,price,${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
         .eq('is_listed', true).isFilter('deleted_at', null);
       if (filters.category != null) q = q.eq('category_id', filters.category!);
-      if (filters.available) q = q.gte('stock_qty', 1);
-      if (filters.search.trim().isNotEmpty) q = q.ilike('name', filters.pattern);
+      if (filters.available || filters.deals) q = q.gte('stock_qty', 1);
+      if (filters.deals) {
+        if (!offers) return [];
+        q = q.not('regular_price', 'is', null);
+      }
+      final code = sharedProductId(filters.search);
+      if (code != null) {
+        q = q.eq('id', code);
+      } else if (filters.search.trim().isNotEmpty) {
+        q = q.ilike('name', filters.pattern);
+      }
       if (ids != null) q = q.inFilter('id', ids);
       final sorted = filters.order == PriceOrder.recent
           ? q.order('updated_at', ascending: false)
@@ -737,6 +748,52 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
     });
 
 class _HomeScreenState extends State<HomeScreen> {
+  late final history = SearchHistory(widget.account);
+  bool deals = false;
+
+  Future<void> remember() async {
+    final value = search.text;
+    try {
+      await history.remember(sharedProductId(value) == null ? value : 'QM-P-${sharedProductId(value)}');
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لټون په موبایل کې خوندي نه شو.')));
+    }
+  }
+
+  Future<void> showHistory() async {
+    FocusScope.of(context).unfocus();
+    try {
+      final recent = await history.read();
+      if (!mounted) return;
+      final term = await showModalBottomSheet<String>(
+        context: context, showDragHandle: true, useSafeArea: true,
+        builder: (sheet) => SafeArea(child: ListView(shrinkWrap: true, children: [
+          ListTile(title: const Text('وروستي لټونونه'),
+            trailing: recent.isEmpty ? null : TextButton(
+              onPressed: () => Navigator.pop(sheet, ''), child: const Text('ټول پاک کړه'))),
+          if (recent.isEmpty) const ListTile(title: Text('تر اوسه لټون نه دی ساتل شوی.')),
+          for (final entry in recent)
+            ListTile(leading: const Icon(Icons.history), title: Text(entry),
+              onTap: () => Navigator.pop(sheet, entry)),
+        ])),
+      );
+      if (!mounted || term == null) return;
+      if (term.isEmpty) {
+        await history.clear();
+        return;
+      }
+      search.text = term;
+      onlySaved = deals = available = false;
+      category = null;
+      remember();
+      reload();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('د لټون تاریخچه ونه لوستل شوه.')));
+    }
+  }
+
   final search = TextEditingController();
   final scroll = ScrollController();
   late Future<List<Product>> categories;
@@ -801,7 +858,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> reload({bool append = false}) async {
     debounce?.cancel();
     final ticket = ++generation;
-    final filters = CatalogQuery(search: search.text, category: category,
+    final filters = CatalogQuery(search: search.text, category: category, deals: deals,
       available: available, order: order, saved: onlySaved ? saved : null);
     setState(() {
       loading = true;
@@ -827,7 +884,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void selectCategory(String? id) {
     search.clear();
     category = id;
-    available = onlySaved = false;
+    available = onlySaved = deals = false;
     order = PriceOrder.recent;
     if (scroll.hasClients) scroll.jumpTo(0);
     reload();
@@ -854,15 +911,20 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               TextField(controller: search, textInputAction: TextInputAction.search,
                 onChanged: (_) {
+                  if (sharedProductId(search.text) != null) {
+                    onlySaved = deals = available = false;
+                    category = null;
+                  }
                   debounce?.cancel();
                   generation++;
                   setState(() { rows = []; loading = true; failed = more = false; });
                   debounce = Timer(const Duration(milliseconds: 320), () => reload());
                 },
-                onSubmitted: (_) => reload(),
+                onSubmitted: (_) { remember(); reload(); },
                 decoration: InputDecoration(prefixIcon: const Icon(Icons.search),
                   hintText: 'محصول ولټوئ...',
-                  suffixIcon: search.text.isEmpty ? null : IconButton(
+                  suffixIcon: search.text.isEmpty ? IconButton(
+                    tooltip: 'وروستي لټونونه', icon: const Icon(Icons.history), onPressed: showHistory) : IconButton(
                     tooltip: 'لټون پاک کړه', icon: const Icon(Icons.close),
                     onPressed: () { search.clear(); reload(); }))),
               const SizedBox(height: 8),
@@ -893,12 +955,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 FilterChip(avatar: const Icon(Icons.favorite_outline, size: 18),
                   label: Text('زما خوښې (${saved.length})'), selected: onlySaved,
                   onSelected: !savedReady ? null : (v) {
-                    if (v) { search.clear(); category = null; available = false; }
+                    if (v) { search.clear(); category = null; available = deals = false; }
                     onlySaved = v; reload();
+                  }),
+                FilterChip(avatar: const Icon(Icons.local_offer_outlined, size: 18),
+                  label: const Text('ځانګړي تخفیفونه'), selected: deals,
+                  onSelected: (v) {
+                    if (v) { search.clear(); category = null; onlySaved = available = false; }
+                    deals = v;
+                    reload();
                   }),
               ]),
               Row(children: [
-                Expanded(child: Text(onlySaved ? 'زما خوښې' : category != null || search.text.isNotEmpty
+                Expanded(child: Text(deals ? 'تخفیفونه' : onlySaved ? 'زما خوښې' : category != null || search.text.isNotEmpty
                   ? 'پایلې' : 'محصولات', style: Theme.of(context).textTheme.titleLarge)),
                 PopupMenuButton<PriceOrder>(
                   tooltip: 'ترتیب', initialValue: order,
@@ -919,7 +988,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisSpacing: 8, mainAxisSpacing: 6),
               itemBuilder: (_, i) {
                 final id = rows[i]['id'].toString();
-                return ProductCard(key: ValueKey(id), product: rows[i],
+                return ProductCard(key: ValueKey(id), product: rows[i], onOpen: remember,
                   saved: saved.contains(id), onSave: savedReady ? () => toggle(id) : null);
               })),
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20),
@@ -928,7 +997,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onPressed: () => reload(append: rows.isNotEmpty),
                 child: Text(failed ? 'بیا هڅه وکړه' : 'نور محصولات وګوره'))
               : rows.isNotEmpty ? const SizedBox.shrink() : Column(children: [
-                Text(onlySaved && saved.isEmpty ? 'د خوښې توکو د ساتلو لپاره پر زړه ټچ وکړه.'
+                Text(deals && category == null && search.text.isEmpty ? 'اوس مهال تخفیف لرونکي توکي نشته.' : onlySaved && saved.isEmpty ? 'د خوښې توکو د ساتلو لپاره پر زړه ټچ وکړه.'
                   : 'محصول ونه موندل شو.', textAlign: TextAlign.center),
                 TextButton(onPressed: () => selectCategory(null), child: const Text('ټول محصولات وګوره')),
               ])))),
@@ -959,7 +1028,8 @@ void addWithFeedback(BuildContext context, Map<String, dynamic> product) {
 }
 
 class ProductCard extends StatelessWidget {
-  const ProductCard({super.key, required this.product, this.saved = false, this.onSave});
+  const ProductCard({super.key, required this.product, this.saved = false, this.onSave, this.onOpen});
+  final VoidCallback? onOpen;
   final bool saved;
   final VoidCallback? onSave;
   final Map<String, dynamic> product;
@@ -967,6 +1037,7 @@ class ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     void openDetails() {
+      onOpen?.call();
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) => ProductDetailsScreen(product: product),
@@ -1063,6 +1134,41 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   late final PageController _pageController;
   late final List<Map<String, dynamic>> images;
   int selectedImageIndex = 0;
+  late final Future<List<Product>> related = loadRelated();
+
+  Future<List<Product>> loadRelated() async {
+    final p = widget.product;
+    if (p['is_listed'] != true) return [];
+    final category = p['category_id']?.toString();
+    final words = titleWords(p).toList()..sort((a,b) => b.length.compareTo(a.length));
+    final candidates = <Product>[];
+    if (category != null) {
+      candidates.addAll(await fetchProducts(CatalogQuery(category: category, available: true), 0));
+    }
+    if (candidates.length < 5 && words.isNotEmpty) {
+      try {
+        candidates.addAll(await fetchProducts(CatalogQuery(search: words.first, available: true), 0));
+      } catch (_) {
+        if (candidates.isEmpty) rethrow;
+      }
+    }
+    return relatedProducts(p, candidates);
+  }
+
+  Future<void> shareProduct() async {
+    final text = productMessage(widget.product);
+    try {
+      final result = await SharePlus.instance.share(ShareParams(text: text));
+      if (result.status != ShareResultStatus.unavailable) return;
+    } catch (_) {
+      // Offer an explicit copy action when no native share target exists.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: const Text('د شریکولو مېنو خلاصه نه شوه.'),
+      action: SnackBarAction(label: 'کاپي کړه',
+        onPressed: () => Clipboard.setData(ClipboardData(text: text)))));
+  }
 
   @override
   void initState() {
@@ -1116,6 +1222,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       appBar: AppBar(
         title: const Text('د محصول تفصیل'),
         actions: [
+          IconButton(tooltip: 'محصول شریک کړه', onPressed: shareProduct,
+            icon: const Icon(Icons.share_outlined)),
           Consumer<CartStore>(builder: (context, cart, _) => IconButton(
             tooltip: 'ټوکرۍ وګوره', onPressed: () => openCart(context),
             icon: Badge(isLabelVisible: cart.count > 0, label: Text('${cart.count}'),
@@ -1284,6 +1392,20 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               ),
             ),
           ),
+          FutureBuilder<List<Product>>(future: related, builder: (context, snap) {
+            final items = snap.data;
+            if (items == null || items.isEmpty) return const SizedBox.shrink();
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const SizedBox(height: 18),
+              Text('ورته محصولات', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              SizedBox(height: 246 + MediaQuery.textScalerOf(context).scale(86),
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal, itemCount: items.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => SizedBox(width: 178, child: ProductCard(product: items[i])))),
+            ]);
+          }),
         ],
       ),
       bottomNavigationBar: SafeArea(
