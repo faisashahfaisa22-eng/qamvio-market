@@ -19,8 +19,10 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test test/delivery_dialog_test.dart test/assigned_jobs_test.dart test/appearance_test.dart
+      - run: flutter test test/delivery_dialog_test.dart test/assigned_jobs_test.dart test/appearance_test.dart test/location_tracker_test.dart
       - run: flutter create --platforms=android --org com.qamvio --project-name qamvio_rider .
+      - run: python3 -m unittest discover -s ../tool -p test_configure_android_location.py
+      - run: python3 ../tool/configure_android_location.py android/app/src/main/AndroidManifest.xml
       - run: sed -i 's/android:label="qamvio_rider"/android:label="QAMVIO RIDER"/' android/app/src/main/AndroidManifest.xml
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4

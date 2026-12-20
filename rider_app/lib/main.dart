@@ -1,3 +1,4 @@
+import 'location_tracker.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'assigned_jobs.dart';
 import 'delivery_dialog.dart';
@@ -28,12 +29,18 @@ class _RiderHomeState extends State<RiderHome> {
   bool needsApproval = false;
   bool isOnline = false;
   bool isBusyOnDelivery = false;
+  late final tracker = RiderLocationTracker(db);
+  StreamSubscription<AuthState>? sessionEvents;
   Timer? polling;
   final dismissed = <String>{};
   String? error;
   @override
   void initState() {
     super.initState();
+    tracker.addListener(() { if (mounted) setState(() {}); });
+    sessionEvents = db.auth.onAuthStateChange.listen((event) {
+      if (mounted && event.session == null) tracker.stop();
+    });
     if (db.auth.currentSession != null) refresh();
     polling = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted || db.auth.currentSession == null || !riderReady || needsApproval) return;
@@ -44,6 +51,8 @@ class _RiderHomeState extends State<RiderHome> {
   @override
   void dispose() {
     polling?.cancel();
+    sessionEvents?.cancel();
+    tracker.dispose();
     email.dispose();
     password.dispose();
     super.dispose();
@@ -65,6 +74,8 @@ class _RiderHomeState extends State<RiderHome> {
       await action();
     } on PostgrestException catch (e) {
       if (mounted && e.message.toLowerCase().contains('not assigned to this rider')) {
+        await tracker.stop();
+        if (!mounted) return;
         setState(() {
           jobs = [];
           error = 'دا فرمایش نور ستا په نوم نه دی. لېست تازه کړه.';
@@ -114,6 +125,8 @@ class _RiderHomeState extends State<RiderHome> {
         jobs = activeJobs(result, allowed);
         offers = List<dynamic>.from(available as List);
       });
+      if (!jobs.any((j) => j['delivery_status'] == 'picked_up' &&
+          j['delivery_id'] == tracker.deliveryId)) await tracker.stop();
     } on PostgrestException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -125,9 +138,38 @@ class _RiderHomeState extends State<RiderHome> {
         needsApproval = e.message.contains('Active rider account required') ||
             e.message.contains('Rider profile not found');
       });
+      await tracker.stop();
       if (!needsApproval) rethrow;
     }
   }
+  Widget sharingPanel(String id) {
+    final here = tracker.deliveryId == id;
+    final state = here ? tracker.state : TrackingState.off;
+    final settings = state == TrackingState.needsPermission || state == TrackingState.serviceDisabled;
+    return Column(children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('ژوندی موقعیت شریکول'),
+        subtitle: Text(switch (state) {
+          TrackingState.off => 'یوازې د دې فرمایش له پېرودونکي سره، حتی که بل اپ خلاص کړې.',
+          TrackingState.connecting => 'د GPS سیګنال ته انتظار دی…',
+          TrackingState.active => 'موقعیت له پېرودونکي سره شریکېږي.',
+          TrackingState.needsPermission => 'د موقعیت اجازه ورکړه، بیا هڅه وکړه.',
+          TrackingState.serviceDisabled => 'GPS فعال کړه، بیا هڅه وکړه.',
+          TrackingState.failed => 'موقعیت ونه لېږل شو. انټرنېټ او GPS وګوره.',
+        }),
+        value: here,
+        onChanged: here ? (_) => tracker.stop() :
+            busy || tracker.deliveryId != null ? null : (_) => tracker.start(id),
+      ),
+      if (settings || state == TrackingState.failed)
+        Wrap(children: [
+          if (settings) TextButton(onPressed: tracker.openSettings, child: const Text('تنظیمات')),
+          TextButton(onPressed: busy ? null : () => tracker.start(id), child: const Text('بیا هڅه')),
+        ]),
+    ]);
+  }
+
   Future<void> refresh() => run(load);
   Future<void> completeWithOtp(dynamic job) async {
     await run(() async {
@@ -163,6 +205,8 @@ class _RiderHomeState extends State<RiderHome> {
         throw StateError(message);
       }
       if (!mounted) return;
+      if (tracker.deliveryId == deliveryId) await tracker.stop();
+      if (!mounted) return;
       setState(() => jobs.removeWhere((item) => item['delivery_id'] == deliveryId));
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('سپارل او د پیسو ترلاسه کول ثبت شول.')),
@@ -195,7 +239,7 @@ class _RiderHomeState extends State<RiderHome> {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(appBar: AppBar(title: const MarketTitle('RIDER'), actions: [
       const AppearanceButton(),
-      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
+      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await tracker.stop(); await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
     ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -286,6 +330,8 @@ class _RiderHomeState extends State<RiderHome> {
                   label: Text(job['delivery_status'] == 'assigned' ? 'د اخیستلو په انتظار' : 'په لاره کې')),
                 Chip(label: Text('${job['cod_to_collect']} AFN', textDirection: TextDirection.ltr)),
               ]),
+              if (job['delivery_status'] == 'picked_up')
+                sharingPanel(job['delivery_id'].toString()),
               const Divider(height: 22),
               Text(job['buyer_name']?.toString() ?? '', style: Theme.of(context).textTheme.titleMedium),
               if ((job['buyer_phone'] ?? '').toString().isNotEmpty)

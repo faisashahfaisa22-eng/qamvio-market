@@ -1,3 +1,4 @@
+import 'widgets/delivery_tracking_screen.dart';
 import 'widgets/market_sections.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -1931,7 +1932,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
+          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
         )
         .eq('buyer_id', user.id)
         .order('placed_at', ascending: false)
@@ -2203,6 +2204,16 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                           deliveryStatus == 'picked_up' &&
                           delivery['id'] != null) ...[
                         const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.map_outlined),
+                          label: const Text('د رایډر موقعیت وګوره'),
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => DeliveryTrackingScreen(
+                              deliveryId: delivery['id'].toString(),
+                              destinationLat: double.tryParse(order['delivery_lat'].toString()),
+                              destinationLng: double.tryParse(order['delivery_lng'].toString()),
+                            ))),
+                        ),
                         BuyerDeliveryOtpCard(
                           key: ValueKey(delivery['id']),
                           deliveryId: delivery['id'].toString(),
