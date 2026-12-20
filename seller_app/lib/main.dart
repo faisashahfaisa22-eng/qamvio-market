@@ -573,7 +573,7 @@ class _SellerPasswordRecoveryScreenState
     });
     try {
       await SellerPushNotifications.unregister(supabase);
-      await supabase.auth.signOut(scope: SignOutScope.local);
+      await supabase.auth.signOut();
     } catch (_) {
       if (mounted) {
         setState(() => error = 'پاسورډ بدل شوی؛ خو له حسابه وتل ونه شول. بیا هڅه وکړه.');
@@ -601,7 +601,7 @@ class _SellerPasswordRecoveryScreenState
       });
       try {
         await SellerPushNotifications.unregister(supabase);
-        await supabase.auth.signOut(scope: SignOutScope.local);
+        await supabase.auth.signOut();
       } catch (_) {
         if (mounted) {
           setState(() => error = 'پاسورډ بدل شو. د Login لپاره لاندې تڼۍ ووهه.');

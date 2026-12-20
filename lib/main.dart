@@ -255,7 +255,7 @@ Future<void> requestAccountDeletion(BuildContext context, String appName) async 
 
 Future<void> signOutWithFeedback(BuildContext context) async {
   try {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut(scope: SignOutScope.local);
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
