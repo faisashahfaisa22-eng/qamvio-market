@@ -11,7 +11,9 @@ void main() {
       requests++;
       return [];
     }));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(page(false));
+    expect(tester.binding.lifecycleState, AppLifecycleState.resumed);
     await tester.pump(const Duration(seconds: 20));
     expect(requests, 1);
     await tester.pumpWidget(page(true));
@@ -20,6 +22,10 @@ void main() {
     await tester.pump(const Duration(seconds: 20));
     await tester.pump();
     expect(requests, 3);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(seconds: 20));
+    expect(requests, 3);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 20));
     expect(requests, 3);
