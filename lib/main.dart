@@ -1,3 +1,4 @@
+import 'state/catalog.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
 
@@ -88,6 +89,7 @@ class _AuthGateState extends State<AuthGate> {
     _authSubscription = supabase.auth.onAuthStateChange.listen(
       (state) {
         if (!mounted) return;
+        if (state.event == AuthChangeEvent.signedOut) context.read<CartStore>().clear();
         setState(() {
           _authStreamUnavailable = false;
           if (state.event == AuthChangeEvent.passwordRecovery) {
@@ -130,7 +132,7 @@ class _AuthGateState extends State<AuthGate> {
     }
     return supabase.auth.currentSession == null
         ? const EmailAuthScreen()
-        : const MarketShell();
+        : MarketShell(key: ValueKey(supabase.auth.currentUser!.id));
   }
 }
 
@@ -660,15 +662,20 @@ class MarketShell extends StatefulWidget {
 
 class _MarketShellState extends State<MarketShell> {
   int index = 0;
+  final home = GlobalKey<_HomeScreenState>();
   @override
   Widget build(BuildContext context) {
     final count = context.watch<CartStore>().count;
-    final pages = const [
-      HomeScreen(),
-      CategoriesScreen(),
-      CartScreen(),
-      BuyerOrdersScreen(),
-      ProfileScreen(),
+    final pages = [
+      HomeScreen(key: home, account: supabase.auth.currentUser!.id,
+        fetchProducts: fetchProducts, fetchCategories: fetchCategories),
+      CategoriesScreen(onChoose: (id) {
+        setState(() => index = 0);
+        home.currentState?.selectCategory(id);
+      }),
+      const CartScreen(),
+      const BuyerOrdersScreen(),
+      const ProfileScreen(),
     ];
     return Scaffold(
       body: IndexedStack(index: index, children: pages),
@@ -690,117 +697,241 @@ class _MarketShellState extends State<MarketShell> {
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.account, required this.fetchProducts,
+    required this.fetchCategories});
+  final String account;
+  final Future<List<Product>> Function(CatalogQuery, int) fetchProducts;
+  final Future<List<Product>> Function() fetchCategories;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+Future<List<Product>> fetchCategories() async => await supabase.from('categories')
+    .select('id,name_en,name_ps,name_fa,name_ur,is_active')
+    .eq('is_active', true).order('name_en');
+
+Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
+    filters.page(offset, (ids, start, end) async {
+      var q = supabase.from('products')
+        .select('id,shop_id,category_id,name,description,unit,price,stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
+        .eq('is_listed', true).isFilter('deleted_at', null);
+      if (filters.category != null) q = q.eq('category_id', filters.category!);
+      if (filters.available) q = q.gte('stock_qty', 1);
+      if (filters.search.trim().isNotEmpty) q = q.ilike('name', filters.pattern);
+      if (ids != null) q = q.inFilter('id', ids);
+      final sorted = filters.order == PriceOrder.recent
+          ? q.order('updated_at', ascending: false)
+          : q.order('price', ascending: filters.order == PriceOrder.low)
+              .order('updated_at', ascending: false);
+      return await sorted.order('id').range(start, end);
+    });
+
 class _HomeScreenState extends State<HomeScreen> {
-  late Future<List<Map<String, dynamic>>> products;
-  late Future<List<Map<String, dynamic>>> categories;
-  String search = '';
+  final search = TextEditingController();
+  final scroll = ScrollController();
+  late Future<List<Product>> categories;
+  late final savedStore = SavedProducts(widget.account);
+  Set<String> saved = {};
+  bool savedReady = false, saving = false, onlySaved = false, available = false;
+  bool loading = false, more = false, failed = false;
+  PriceOrder order = PriceOrder.recent;
   String? category;
-
-  Future<List<Map<String, dynamic>>> loadProducts() async {
-    final rows = await supabase.from('products')
-      .select('id,shop_id,category_id,name,description,unit,price,stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
-      .eq('is_listed', true).order('updated_at', ascending: false).limit(60);
-    return List<Map<String, dynamic>>.from(rows)
-      .where((p) => p['deleted_at'] == null).toList();
-  }
-
-  Future<List<Map<String, dynamic>>> loadCategories() async {
-    final rows = await supabase.from('categories')
-      .select('id,name_en,name_ps,name_fa,name_ur,is_active')
-      .eq('is_active', true).order('name_en');
-    return List<Map<String, dynamic>>.from(rows);
-  }
+  List<Product> rows = [];
+  int generation = 0, offset = 0;
+  Timer? debounce;
 
   @override
   void initState() {
     super.initState();
-    products = loadProducts();
-    categories = loadCategories();
+    categories = widget.fetchCategories();
+    restore();
+    reload();
   }
 
-  String categoryName(Map<String, dynamic> c) =>
-    (c['name_ps'] ?? c['name_fa'] ?? c['name_en'] ?? 'کټګوري').toString();
+  @override
+  void dispose() {
+    debounce?.cancel();
+    scroll.dispose();
+    search.dispose();
+    super.dispose();
+  }
+
+  Future<void> restore() async {
+    try {
+      final ids = await savedStore.read();
+      if (mounted) setState(() { saved = ids; savedReady = true; });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: const Text('د خوښې توکي ونه لوستل شول.'),
+          action: SnackBarAction(label: 'بیا هڅه', onPressed: restore)));
+    }
+  }
+
+  Future<void> toggle(String id) async {
+    if (!savedReady || saving) return;
+    final next = {...saved};
+    if (!next.remove(id)) next.add(id);
+    setState(() => saving = true);
+    try {
+      await savedStore.write(next);
+      if (!mounted) return;
+      setState(() {
+        saved = next;
+        if (onlySaved) rows.removeWhere((p) => p['id'] == id);
+      });
+      if (onlySaved && loading) reload();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('بدلون ونه ساتل شو. بیا هڅه وکړه.')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> reload({bool append = false}) async {
+    debounce?.cancel();
+    final ticket = ++generation;
+    final filters = CatalogQuery(search: search.text, category: category,
+      available: available, order: order, saved: onlySaved ? saved : null);
+    setState(() {
+      loading = true;
+      failed = false;
+      if (!append) { rows = []; offset = 0; more = false; }
+    });
+    try {
+      final data = await widget.fetchProducts(filters, offset);
+      if (!mounted || generation != ticket) return;
+      setState(() {
+        more = !onlySaved && data.length > CatalogQuery.pageSize;
+        final page = more ? data.take(CatalogQuery.pageSize) : data;
+        offset += page.length;
+        final seen = rows.map((p) => p['id']).toSet();
+        rows.addAll(page.where((p) => seen.add(p['id'])));
+        loading = false;
+      });
+    } catch (_) {
+      if (mounted && generation == ticket) setState(() { loading = false; failed = true; });
+    }
+  }
+
+  void selectCategory(String? id) {
+    search.clear();
+    category = id;
+    available = onlySaved = false;
+    order = PriceOrder.recent;
+    if (scroll.hasClients) scroll.jumpTo(0);
+    reload();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const MarketTitle('MARKET'),
-      actions: [
-        const AppearanceButton(),
-        IconButton(
-          tooltip: 'خبرتیاوې',
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const BuyerNotificationsScreen()),
-          ),
-          icon: const Icon(Icons.notifications_none),
-        ),
-      ],
-    ),
+    appBar: AppBar(title: const MarketTitle('MARKET'), actions: [
+      const AppearanceButton(),
+      IconButton(tooltip: 'خبرتیاوې', onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const BuyerNotificationsScreen())),
+        icon: const Icon(Icons.notifications_none)),
+    ]),
     body: RefreshIndicator(
       onRefresh: () async {
-        setState(() { products = loadProducts(); categories = loadCategories(); });
-        await Future.wait([products, categories]);
+        categories = widget.fetchCategories();
+        await reload();
       },
-      child: ListView(padding: const EdgeInsets.all(16), children: [
-        const MarketBanner(title: 'ښه راغلاست!', subtitle: 'خپل د خوښې توکي ومومئ او کور ته یې وغواړئ.', icon: Icons.shopping_bag_outlined),
-        const SizedBox(height: 16),
-        TextField(onChanged: (v) => setState(() => search = v.toLowerCase().trim()),
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'محصول ولټوئ...')),
-        const SizedBox(height: 20),
-        Text('کټګورۍ', style: Theme.of(context).textTheme.titleLarge),
-        SizedBox(height: 54, child: FutureBuilder(
-          future: categories,
-          builder: (context, snap) {
-            if (snap.hasError) return const Center(child: Text('کټګورۍ نه لوډېږي'));
-            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            if (snap.data!.isEmpty) return const Center(child: Text('کټګورۍ لا نه دي اضافه شوي'));
-            return ListView(scrollDirection: Axis.horizontal, children: [
-              ChoiceChip(label: const Text('ټول'), selected: category == null,
-                  onSelected: (_) => setState(() => category = null)),
-              for (final c in snap.data!)
-                Padding(padding: const EdgeInsetsDirectional.only(start: 8),
-                  child: ChoiceChip(label: Text(categoryName(c)),
-                    selected: category == c['id'].toString(),
-                    onSelected: (yes) => setState(() => category = yes ? c['id'].toString() : null))),
-            ]);
-          },
-        )),
-        const SizedBox(height: 16),
-        Text(category == null && search.isEmpty ? 'نوي محصولات' : 'د لټون پایلې', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 10),
-        FutureBuilder(
-          future: products,
-          builder: (context, snap) {
-            if (snap.hasError) return Text('د محصولاتو لوستل ناکام شول: ${snap.error}');
-            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final list = snap.data!.where((p) =>
-              (category == null || p['category_id'].toString() == category) &&
-              p['name'].toString().toLowerCase().contains(search)).toList();
-            if (list.isEmpty) return const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('محصول ونه موندل شو. بله کټګوري یا نوم وټاکئ.', textAlign: TextAlign.center));
-            return GridView.builder(
-              shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-              itemCount: list.length,
+      child: CustomScrollView(
+        controller: scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              TextField(controller: search, textInputAction: TextInputAction.search,
+                onChanged: (_) {
+                  debounce?.cancel();
+                  generation++;
+                  setState(() { rows = []; loading = true; failed = more = false; });
+                  debounce = Timer(const Duration(milliseconds: 320), () => reload());
+                },
+                onSubmitted: (_) => reload(),
+                decoration: InputDecoration(prefixIcon: const Icon(Icons.search),
+                  hintText: 'محصول ولټوئ...',
+                  suffixIcon: search.text.isEmpty ? null : IconButton(
+                    tooltip: 'لټون پاک کړه', icon: const Icon(Icons.close),
+                    onPressed: () { search.clear(); reload(); }))),
+              const SizedBox(height: 8),
+              SizedBox(height: 50, child: FutureBuilder<List<Product>>(
+                future: categories,
+                builder: (context, snap) {
+                  if (snap.hasError) return TextButton(onPressed: () =>
+                    setState(() => categories = widget.fetchCategories()),
+                    child: const Text('کټګورۍ بیا راواخله'));
+                  if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                  final items = [...snap.data!];
+                  if (category != null) items.sort((a,b) =>
+                    (a['id'] == category ? 0 : 1).compareTo(b['id'] == category ? 0 : 1));
+                  return ListView(scrollDirection: Axis.horizontal, children: [
+                    ChoiceChip(label: const Text('ټول'), selected: category == null,
+                      onSelected: (_) { category = null; reload(); }),
+                    for (final c in items)
+                      Padding(padding: const EdgeInsetsDirectional.only(start: 8),
+                        child: ChoiceChip(label: Text((c['name_ps'] ?? c['name_en']).toString()),
+                          selected: category == c['id'],
+                          onSelected: (v) { category = v ? c['id'].toString() : null; reload(); })),
+                  ]);
+                },
+              )),
+              Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                FilterChip(label: const Text('یوازې موجود'), selected: available,
+                  onSelected: (v) { available = v; reload(); }),
+                FilterChip(avatar: const Icon(Icons.favorite_outline, size: 18),
+                  label: Text('زما خوښې (${saved.length})'), selected: onlySaved,
+                  onSelected: !savedReady ? null : (v) {
+                    if (v) { search.clear(); category = null; available = false; }
+                    onlySaved = v; reload();
+                  }),
+              ]),
+              Row(children: [
+                Expanded(child: Text(onlySaved ? 'زما خوښې' : category != null || search.text.isNotEmpty
+                  ? 'پایلې' : 'محصولات', style: Theme.of(context).textTheme.titleLarge)),
+                PopupMenuButton<PriceOrder>(
+                  tooltip: 'ترتیب', initialValue: order,
+                  onSelected: (v) { order = v; reload(); },
+                  itemBuilder: (_) => [for (final v in PriceOrder.values)
+                    PopupMenuItem(value: v, child: Text(v.label))],
+                  child: Padding(padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(children: [const Icon(Icons.sort, size: 20),
+                      const SizedBox(width: 6), Text(order.label)]))),
+              ]),
+            ]))),
+          SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 12),
+            sliver: SliverGrid.builder(
+              itemCount: rows.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: (MediaQuery.sizeOf(context).width / 168).floor().clamp(1, 5).toInt(),
                 mainAxisExtent: 246 + MediaQuery.textScalerOf(context).scale(86),
-                crossAxisSpacing: 12, mainAxisSpacing: 6),
-              itemBuilder: (context, i) => ProductCard(product: list[i]));
-          },
-        ),
-      ]),
+                crossAxisSpacing: 8, mainAxisSpacing: 6),
+              itemBuilder: (_, i) {
+                final id = rows[i]['id'].toString();
+                return ProductCard(key: ValueKey(id), product: rows[i],
+                  saved: saved.contains(id), onSave: savedReady ? () => toggle(id) : null);
+              })),
+          SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20),
+            child: Center(child: loading ? const CircularProgressIndicator()
+              : failed || more ? OutlinedButton(
+                onPressed: () => reload(append: rows.isNotEmpty),
+                child: Text(failed ? 'بیا هڅه وکړه' : 'نور محصولات وګوره'))
+              : rows.isNotEmpty ? const SizedBox.shrink() : Column(children: [
+                Text(onlySaved && saved.isEmpty ? 'د خوښې توکو د ساتلو لپاره پر زړه ټچ وکړه.'
+                  : 'محصول ونه موندل شو.', textAlign: TextAlign.center),
+                TextButton(onPressed: () => selectCategory(null), child: const Text('ټول محصولات وګوره')),
+              ])))),
+        ],
+      ),
     ),
   );
 }
 
 class ProductCard extends StatelessWidget {
-  const ProductCard({super.key, required this.product});
+  const ProductCard({super.key, required this.product, this.saved = false, this.onSave});
+  final bool saved;
+  final VoidCallback? onSave;
   final Map<String, dynamic> product;
 
   @override
@@ -821,12 +952,28 @@ class ProductCard extends StatelessWidget {
       child: InkWell(
         onTap: openDetails,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(child: ColoredBox(
+          Expanded(child: Stack(fit: StackFit.expand, children: [
+            ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerLow,
             child: image == null
               ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
               : Image.network(image, fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined)))),
+                  errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined))),
+            if (onSave != null)
+              PositionedDirectional(top: 4, end: 4, child: IconButton.filledTonal(
+                tooltip: saved ? 'له خوښو لرې کړه' : 'خوښو ته زیات کړه',
+                style: IconButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.surface),
+                onPressed: onSave,
+                icon: Icon(saved ? Icons.favorite : Icons.favorite_border,
+                  color: saved ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary))),
+            if (stock <= 0)
+              PositionedDirectional(bottom: 6, start: 6, child: Material(
+                color: Theme.of(context).colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text('خلاص شوی', style: TextStyle(fontSize: 12,
+                    color: Theme.of(context).colorScheme.onErrorContainer))))),
+          ])),
           Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
             child: Text(product['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -1106,7 +1253,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 }
 
 class CategoriesScreen extends StatelessWidget {
-  const CategoriesScreen({super.key});
+  const CategoriesScreen({super.key, required this.onChoose});
+  final ValueChanged<String> onChoose;
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('کټګورۍ')),
@@ -1119,6 +1267,8 @@ class CategoriesScreen extends StatelessWidget {
         final rows = List<Map<String, dynamic>>.from(snap.data!);
         if (rows.isEmpty) return const Center(child: Text('کټګورۍ لا نشته'));
         return ListView(children: rows.map((c) => ListTile(
+          onTap: () => onChoose(c['id'].toString()),
+          trailing: const Icon(Icons.chevron_right),
           leading: const Icon(Icons.category_outlined),
           title: Text((c['name_ps'] ?? c['name_fa'] ?? c['name_en']).toString()),
         )).toList());
