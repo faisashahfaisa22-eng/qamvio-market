@@ -18,33 +18,42 @@ class CartStore extends ChangeNotifier {
             sum + ((product['price'] as num).toInt() * (product['qty'] as int)),
       );
 
-  bool add(Map<String, dynamic> product) {
+  int quantity(String id) => _items[id]?['qty'] as int? ?? 0;
+
+  bool add(Map<String, dynamic> product) => tryAdd(product) == null;
+
+  String? tryAdd(Map<String, dynamic> product) {
     if (_items.isNotEmpty &&
         _items.values.first['shop_id'] != product['shop_id']) {
-      return false;
+      return 'په یوه فرمایش کې د یوه دوکان توکي اخیستل کېږي.';
     }
 
     final id = product['id'].toString();
-    if (_items.containsKey(id)) {
-      _items[id]!['qty'] = (_items[id]!['qty'] as int) + 1;
-    } else {
-      _items[id] = {...product, 'qty': 1};
+    final next = quantity(id) + 1;
+    final existing = _items[id];
+    final stock = (product['stock_qty'] ?? existing?['stock_qty']) as num?;
+    if (stock != null && next > stock.floor()) {
+      return 'موجودي: ${stock.floor()}، په ټوکرۍ کې: ${next - 1}';
     }
-
+    if (existing != null && existing['price'] != product['price']) {
+      return 'بیه بدله شوې ده. پخوانی توکی لرې کړه او بیا یې زیات کړه.';
+    }
+    _items[id] = {...?existing, ...product, 'qty': next};
     notifyListeners();
-    return true;
+    return null;
   }
 
   void changeQty(String id, int delta) {
-    if (!_items.containsKey(id)) return;
-
-    final next = (_items[id]!['qty'] as int) + delta;
+    final item = _items[id];
+    if (item == null) return;
+    final next = quantity(id) + delta;
+    final stock = item['stock_qty'] as num?;
+    if (delta > 0 && stock != null && next > stock.floor()) return;
     if (next <= 0) {
       _items.remove(id);
     } else {
-      _items[id]!['qty'] = next;
+      item['qty'] = next;
     }
-
     notifyListeners();
   }
 

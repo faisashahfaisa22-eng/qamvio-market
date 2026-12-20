@@ -1,3 +1,4 @@
+import 'widgets/photo_viewer.dart';
 import 'widgets/shop_panel.dart';
 import 'state/catalog.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
@@ -937,6 +938,26 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 }
 
+void openCart(BuildContext context) {
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const CartScreen()));
+}
+
+void addWithFeedback(BuildContext context, Map<String, dynamic> product) {
+  final cart = context.read<CartStore>();
+  final error = cart.tryAdd(product);
+  final count = cart.quantity(product['id'].toString());
+  ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(
+      duration: const Duration(seconds: 2),
+      content: Text(error ?? 'ټوکرۍ ته اضافه شو • $count'),
+      action: SnackBarAction(label: 'ټوکرۍ وګوره', onPressed: () {
+        if (context.mounted) openCart(context);
+      }),
+    ));
+}
+
 class ProductCard extends StatelessWidget {
   const ProductCard({super.key, required this.product, this.saved = false, this.onSave});
   final bool saved;
@@ -1001,9 +1022,7 @@ class ProductCard extends StatelessWidget {
               IconButton.filled(
                 tooltip: stock <= 0 ? 'خلاص شوی' : 'ټوکرۍ ته زیات کړه',
                 onPressed: stock <= 0 ? null : () {
-                  final ok = context.read<CartStore>().add(product);
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text(ok ? 'ټوکرۍ ته اضافه شو' : 'په یوه Order کې د یوه دوکان محصولات اخیستل کېږي')));
+                  addWithFeedback(context, product);
                 },
                 icon: Icon(stock <= 0 ? Icons.remove_shopping_cart_outlined : Icons.add_rounded)),
             ])),
@@ -1069,14 +1088,12 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     super.dispose();
   }
 
-  void addToCart() {
-    final stock = (widget.product['stock_qty'] as num?)?.toInt() ?? 0;
-    if (stock <= 0) return;
-    final added = context.read<CartStore>().add(widget.product);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(added
-          ? 'ټوکرۍ ته اضافه شو'
-          : 'په یوه Order کې د یوه دوکان محصولات اخیستل کېږي'),
+  void addToCart() => addWithFeedback(context, widget.product);
+
+  void enlarge(int index) {
+    Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (_) => PhotoViewer(initial: index, name: widget.product['name'].toString(),
+        urls: images.map((image) => image['url'].toString()).toList()),
     ));
   }
 
@@ -1098,7 +1115,13 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('د محصول تفصیل'),
-        actions: const [AppearanceButton()],
+        actions: [
+          Consumer<CartStore>(builder: (context, cart, _) => IconButton(
+            tooltip: 'ټوکرۍ وګوره', onPressed: () => openCart(context),
+            icon: Badge(isLabelVisible: cart.count > 0, label: Text('${cart.count}'),
+              child: const Icon(Icons.shopping_cart_outlined)))),
+          const AppearanceButton(),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -1120,15 +1143,19 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                         itemCount: images.length,
                         onPageChanged: (index) =>
                             setState(() => selectedImageIndex = index),
-                        itemBuilder: (context, index) => Image.network(
-                          images[index]['url'].toString(),
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => Center(
-                            child: Icon(Icons.image_not_supported_outlined,
-                                size: 60,
-                                color: Theme.of(context).colorScheme.outline),
+                        itemBuilder: (context, index) => Stack(fit: StackFit.expand, children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => enlarge(index),
+                            child: Image.network(images[index]['url'].toString(),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined)),
                           ),
-                        ),
+                          PositionedDirectional(end: 8, bottom: 8,
+                            child: IconButton.filledTonal(
+                              tooltip: 'عکس غټ کړه', icon: const Icon(Icons.zoom_in),
+                              onPressed: () => enlarge(index))),
+                        ]),
                       ),
               ),
             ),
@@ -1307,15 +1334,33 @@ class CartScreen extends StatelessWidget {
     body: Consumer<CartStore>(builder: (context, cart, _) {
       if (cart.items.isEmpty) return const Center(child: Text('ټوکرۍ تشه ده'));
       return Column(children: [
-        Expanded(child: ListView(children: cart.items.map((p) => ListTile(
-          title: Text(p['name'].toString()),
-          subtitle: Text('${p['price']} AFN × ${p['qty']}'),
-          trailing: Wrap(children: [
-            IconButton(onPressed: () => cart.changeQty(p['id'].toString(), -1), icon: const Icon(Icons.remove)),
-            Text('${p['qty']}'),
-            IconButton(onPressed: () => cart.changeQty(p['id'].toString(), 1), icon: const Icon(Icons.add)),
-          ]),
-        )).toList())),
+        Expanded(child: ListView(padding: const EdgeInsets.all(12), children: cart.items.map((p) {
+          final id = p['id'].toString();
+          final qty = p['qty'] as int;
+          final limit = (p['stock_qty'] as num?)?.floor();
+          final full = limit != null && qty >= limit;
+          return Card(child: Padding(padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(p['name'].toString(), style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Text("${p['price']} AFN × $qty", textDirection: TextDirection.ltr),
+              Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(tooltip: qty == 1 ? 'لرې کړه' : 'کم کړه',
+                      onPressed: () => cart.changeQty(id, -1),
+                      icon: Icon(qty == 1 ? Icons.delete_outline : Icons.remove)),
+                    Text('$qty'),
+                    IconButton(tooltip: 'زیات کړه', onPressed: full ? null : () => cart.changeQty(id, 1),
+                      icon: const Icon(Icons.add)),
+                  ]),
+                  Text("${(p['price'] as num) * qty} AFN", textDirection: TextDirection.ltr,
+                    style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)),
+                ]),
+              if (limit != null) Text(full ? 'ټول $limit توکي په ټوکرۍ کې دي' : 'نور ${limit - qty} زیاتولی شې',
+                style: Theme.of(context).textTheme.bodySmall),
+            ])));
+        }).toList())),
         SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
           Text('ټولټال: ${cart.total} AFN', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
