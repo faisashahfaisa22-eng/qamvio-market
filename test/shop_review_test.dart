@@ -2,7 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_market/widgets/shop_panel.dart';
 
+import 'package:qamvio_market/main.dart' show BuyerOrdersScreen;
+
 void main() {
+  testWidgets('Order tracking only polls the visible tab and stops on dispose', (tester) async {
+    var requests = 0;
+    Widget page(bool active) => MaterialApp(home: BuyerOrdersScreen(active: active, loader: () async {
+      requests++;
+      return [];
+    }));
+    await tester.pumpWidget(page(false));
+    await tester.pump(const Duration(seconds: 20));
+    expect(requests, 1);
+    await tester.pumpWidget(page(true));
+    await tester.pump();
+    expect(requests, 2);
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pump();
+    expect(requests, 3);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
+    expect(requests, 3);
+  });
+
   testWidgets('Review needs stars and sends trimmed comment', (tester) async {
     int? rating;
     String? comment;

@@ -1630,7 +1630,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 }
 
 class BuyerOrdersScreen extends StatefulWidget {
-  const BuyerOrdersScreen({super.key, this.active = true});
+  const BuyerOrdersScreen({super.key, this.active = true, this.loader});
+  final Future<List<Map<String, dynamic>>> Function()? loader;
   final bool active;
 
   @override
@@ -1682,6 +1683,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
   }
 
   Future<List<Map<String, dynamic>>> loadOrders() async {
+    if (widget.loader != null) return widget.loader!();
     final user = supabase.auth.currentUser;
     if (user == null) return [];
     final rows = await supabase

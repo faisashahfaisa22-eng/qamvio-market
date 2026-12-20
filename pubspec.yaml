@@ -1,7 +1,7 @@
 name: qamvio_market
 description: QAMVIO MARKET Flutter application
 publish_to: "none"
-version: 1.0.4+6
+version: 1.0.6+8
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -15,6 +15,7 @@ dependencies:
   supabase_flutter: ^2.8.4
   url_launcher: ^6.3.2
   flutter_secure_storage: 9.2.4
+  shared_preferences: ^2.5.3
   provider: ^6.1.2
   qamvio_core:
     path: packages/qamvio_core
