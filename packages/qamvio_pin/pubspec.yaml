@@ -1,0 +1,11 @@
+name: qamvio_pin
+publish_to: none
+version: 1.0.0
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^8.2.2
+  latlong2: ^0.9.1
+  url_launcher: ^6.3.2

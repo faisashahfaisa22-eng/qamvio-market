@@ -7,6 +7,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  qamvio_pin:
+    path: ../packages/qamvio_pin
   qamvio_ui:
     path: ../packages/qamvio_ui
   qamvio_core:

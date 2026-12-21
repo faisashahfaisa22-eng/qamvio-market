@@ -1,3 +1,4 @@
+import 'package:qamvio_pin/qamvio_pin.dart';
 import 'package:qamvio_chat/qamvio_chat.dart';
 import 'widgets/delivery_tracking_screen.dart';
 import 'widgets/market_sections.dart';
@@ -1606,6 +1607,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final street = TextEditingController();
   final note = TextEditingController();
   late Future<List<Map<String, dynamic>>> zonesFuture;
+  Pin? dropoff;
   String? selectedZoneId;
   bool busy = false;
   String? error;
@@ -1672,6 +1674,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             'province': zone['province'],
             'district': zone['district'],
             'street': street.text.trim(),
+            if (dropoff != null) 'lat': dropoff!.lat,
+            if (dropoff != null) 'lng': dropoff!.lng,
             'zone_id': zone['id'],
           })
           .select('id')
@@ -1788,6 +1792,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     child: Text('${z['province']} — ${z['district']}'),
                   )).toList(),
                   onChanged: (value) => setState(() {
+                    if (value != selectedZoneId) dropoff = null;
                     selectedZoneId = value;
                     error = null;
                   }),
@@ -1799,6 +1804,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   decoration: const InputDecoration(labelText: 'د پتې نوم (اختیاري)'),
                 ),
                 const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.pin_drop_outlined),
+                  label: Text(dropoff == null ? 'پر نقشه د سپارلو ځای وټاکئ (اختیاري)' : 'ټاکل شوی ځای بدلول'),
+                  onPressed: busy ? null : () async {
+                    final p = await Navigator.push<Pin>(context, MaterialPageRoute<Pin>(
+                      builder: (_) => PlacePicker(shop: false, initial: dropoff)));
+                    if (mounted && p != null) setState(() => dropoff = p);
+                  }),
+                if (dropoff != null) ...[
+                  const Text('د سپارلو ځای به د فرمایش له معلوماتو سره ثبت او د سپارلو لپاره شریک شي.'),
+                  TextButton(onPressed: busy ? null : () => setState(() => dropoff = null),
+                    child: const Text('د نقشې ځای لرې کول')),
+                ],
                 TextFormField(
                   controller: street,
                   minLines: 2,

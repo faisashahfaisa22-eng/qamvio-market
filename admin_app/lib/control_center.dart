@@ -1,3 +1,4 @@
+import 'package:qamvio_pin/qamvio_pin.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -223,6 +224,11 @@ class _RecordsState extends State<Records> {
               content:Text('سپارل شوي: ${v["count"]}\nپلور: ${v["revenue"]} AFN\nکمېشن: ${v["fees"]} AFN')));
           }catch(_){reload();}
         }),
+        button('پر نقشه ځای ټاکل',()async{
+          final p=await Navigator.push<Pin>(context,MaterialPageRoute<Pin>(builder:(_)=>const PlacePicker(shop:true)));
+          if(p!=null)await act('${r["shop_name"]} • ${p.lat}, ${p.lng}',
+            ()=>control('shop_gps',r['shop_id'],{'lat':p.lat,'lng':p.lng}));
+        }),
         button('د دوکان ځای',()=>input('د دوکان ځای',{'lat':'Latitude','lng':'Longitude'},
           (v)=>control('shop_gps',r['shop_id'],v))),
         if(status=='approved') button('کمېشن',()=>input('کمېشن',{'commission_pct':'٪'},
@@ -341,6 +347,7 @@ class _FleetState extends State<FleetMap>{
   Rows? rows;
   LatLng? pickup;
   bool loading=false,failed=false;
+  bool mapMoved=false;
   String? selected;
   @override
   void initState(){
@@ -360,7 +367,14 @@ class _FleetState extends State<FleetMap>{
       final data=(await control('fleet',widget.order) as List).cast<RecordData>()
         .where((r)=>widget.order==null || r['status']=='online').toList();
       if(widget.order!=null)data.sort((a,b)=>km(pickup,point(a)).compareTo(km(pickup,point(b))));
-      if(mounted)setState((){rows=data;failed=false;});
+      if(mounted){
+        final firstFix=data.map((row)=>point(row)).whereType<LatLng>().firstOrNull;
+        if(!mapMoved && rows!=null && firstFix!=null && pickup==null){
+          map.move(firstFix,13);
+          mapMoved=true;
+        }
+        setState((){rows=data;failed=false;});
+      }
     }catch(_){if(mounted)setState((){rows=null;failed=true;});}
     finally{loading=false;}
   }
@@ -378,6 +392,7 @@ class _FleetState extends State<FleetMap>{
     point:p,width:38,height:38,child:Tooltip(message:title,child:GestureDetector(
       onTap:tap,child:CircleAvatar(backgroundColor:c,child:Icon(icon,color:Colors.white,size:21)))));
   void focus(RecordData r){
+    mapMoved=true;
     setState(()=>selected=r['id']);
     final pos=point(r)??destination(r);
     if(pos!=null)map.move(pos,15);
