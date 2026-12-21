@@ -6,10 +6,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum TrackingState { off, connecting, failed, active, needsPermission, serviceDisabled }
 
-/// Shares the Rider's position with the server ONLY while a delivery is
-/// picked up. The server decides who may read it (the order's buyer only).
+/// Separate explicit opt-ins for the dispatcher and the active order buyer.
 class RiderLocationTracker extends ChangeNotifier {
-  RiderLocationTracker(this._db);
+  RiderLocationTracker(this._db, {this.dispatch = false});
+  final bool dispatch;
 
   final SupabaseClient _db;
   StreamSubscription<Position>? _sub;
@@ -51,7 +51,7 @@ class RiderLocationTracker extends ChangeNotifier {
         intervalDuration: const Duration(seconds: 12),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'QAMVIO RIDER',
-          notificationText: 'ستا موقعیت یوازې د فعال تحویل پېرودونکي سره شریکېږي.',
+          notificationText: 'د موقعیت شریکول فعال دي. د بندولو لپاره اپ خلاص کړه.',
           enableWakeLock: true,
         ),
       );
@@ -63,6 +63,22 @@ class RiderLocationTracker extends ChangeNotifier {
           sending = true;
           last = now;
           try {
+            if (dispatch) {
+              if (_db.auth.currentUser?.id != id) {
+                await stop();
+                return;
+              }
+              final ok = await _db.rpc('qm_dispatch_update', params: {
+                'x': p.latitude, 'y': p.longitude,
+              }).timeout(const Duration(seconds: 10));
+              if (token != _generation) return;
+              if (ok != true) {
+                await stop();
+              } else {
+                _set(TrackingState.active);
+              }
+              return;
+            }
             final result = await _db.rpc('qm_rider_report_location', params: {
               'p_delivery_id': id, 'p_lat': p.latitude, 'p_lng': p.longitude,
               'p_accuracy_m': p.accuracy, 'p_speed_mps': p.speed, 'p_heading_deg': p.heading,
@@ -107,6 +123,14 @@ class RiderLocationTracker extends ChangeNotifier {
     _deliveryId = null;
     _set(TrackingState.off);
     await sub?.cancel();
+    if (dispatch && sub != null && _db.auth.currentUser != null) {
+      try {
+        await _db.rpc('qm_dispatch_update', params: {'x': null, 'y': null})
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {
+        // The server also hides fixes older than one minute.
+      }
+    }
   }
 
   void _set(TrackingState next) {

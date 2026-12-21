@@ -1,3 +1,4 @@
+import 'control_center.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -61,7 +62,10 @@ class QamvioAdminApp extends StatelessWidget {
           key: ValueKey(id),
           check: () async => await supabase.rpc('qm_is_admin') == true &&
               supabase.auth.currentUser?.id == id,
-          dashboard: (_) => const AdminShopApprovalScreen(),
+          dashboard: (ctx) => ControlHome(
+            approvals: (_) => const AdminShopApprovalScreen(),
+            logout: () => signOutWithFeedback(ctx),
+          ),
         );
       },
     ),
@@ -170,6 +174,7 @@ class _AdminLoginState extends State<AdminLogin> {
 Future<void> signOutWithFeedback(BuildContext context) async {
   try {
     await supabase.auth.signOut(scope: SignOutScope.local);
+    if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
