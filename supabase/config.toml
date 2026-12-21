@@ -2,7 +2,7 @@ project_id = "ozdjkgcyttdykdxlcfym"
 
 [db]
 # Avoid the default 54322 port collision on GitHub-hosted runners.
-port = 55432
+port = 55439
 
 [functions.qamvio-account-deletion]
 verify_jwt = false

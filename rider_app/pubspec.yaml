@@ -1,0 +1,19 @@
+name: qamvio_rider
+description: QAMVIO Rider
+publish_to: none
+version: 0.3.0+3
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+dependencies:
+  qamvio_ui:
+    path: ../packages/qamvio_ui
+  flutter:
+    sdk: flutter
+  supabase_flutter: 2.9.1
+  geolocator: ^14.0.2
+  url_launcher: ^6.3.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

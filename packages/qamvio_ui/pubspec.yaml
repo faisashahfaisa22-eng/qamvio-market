@@ -1,0 +1,12 @@
+name: qamvio_ui
+description: Shared QAMVIO theme and storefront components
+publish_to: none
+version: 1.0.0
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.5.3
+  package_info_plus: ^8.3.1
+  url_launcher: ^6.3.2

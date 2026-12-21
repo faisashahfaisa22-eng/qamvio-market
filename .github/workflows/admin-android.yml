@@ -1,0 +1,49 @@
+name: QAMVIO ADMIN Android
+on:
+  pull_request:
+    paths:
+      - 'admin_app/**'
+      - 'packages/qamvio_ui/**'
+      - 'packages/qamvio_core/**'
+      - '.github/workflows/admin-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --platforms=android --org com.qamvio --project-name qamvio_admin .
+      - name: Configure standalone Admin identity
+        run: |
+          manifest=android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="qamvio_admin"/android:label="QAMVIO ADMIN"/; /<application/a\        android:allowBackup="false"' "$manifest"
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$manifest"
+          grep -q 'android:label="QAMVIO ADMIN"' "$manifest"
+          grep -q 'applicationId = "com.qamvio.qamvio_admin"' android/app/build.gradle.kts
+          ! grep -Eq 'qm_admin_|AdminShopApprovalScreen' ../seller_app/lib/main.dart
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Configure Android signing
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 ../tool/configure_android_signing.py "$PWD/android"
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qamvio-admin-release-apk
+          path: admin_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

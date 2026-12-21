@@ -48,3 +48,11 @@ We may update this policy as the apps or services change. The current version an
 For privacy questions or data requests, email **info@qamvio.com**.
 
 A Pashto summary is available on the public privacy-policy page.
+
+## Live delivery location
+
+Riders can turn on GPS sharing for a picked-up order. A foreground service can continue sharing while other apps are open. Only that order's buyer can view the position during delivery. Opening Google Maps sends the displayed point to Google. Only the latest point is kept, with no route history. It stops being visible after 90 seconds without an update and is removed when delivery ends or the rider changes. Riders can stop sharing from the order card or sign out. Completing a delivery does not require sharing.
+
+## Rider applications
+
+Applying shares your account email, self-reported contact number and selected delivery zone with administrators for manual review. We retain the latest application and an audit of decisions. Approval does not verify your phone for account access or recovery.
