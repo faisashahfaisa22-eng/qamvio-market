@@ -62,6 +62,7 @@ class QamvioSellerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MarketFrame(
       title: 'QAMVIO SELLER',
+      updateAppId: 'seller',
       scaffoldMessengerKey: SellerPushNotifications.scaffoldMessengerKey,
       home: const AuthGate(),
     );
