@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "apps": {
+    "buyer": {
+      "latestVersion": "1.0.10",
+      "minimumSupportedVersion": "1.0.10",
+      "forceUpdate": false,
+      "downloadUrl": "https://github.com/faisashahfaisa22-eng/qamvio-market/releases/latest/download/qamvio-market.apk",
+      "releaseNotes": "د QAMVIO MARKET لومړنۍ خپره شوې نسخه."
+    },
+    "seller": {
+      "latestVersion": "1.0.4",
+      "minimumSupportedVersion": "1.0.4",
+      "forceUpdate": false,
+      "downloadUrl": "https://github.com/faisashahfaisa22-eng/qamvio-market/releases/latest/download/qamvio-seller.apk",
+      "releaseNotes": "د QAMVIO SELLER لومړنۍ خپره شوې نسخه."
+    }
+  }
+}
