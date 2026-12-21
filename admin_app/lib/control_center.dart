@@ -336,48 +336,112 @@ double km(LatLng? a,LatLng? b){
   return 12742*math.asin(math.sqrt(h.clamp(0,1)));
 }
 
-class FleetMap extends StatefulWidget{
+const fleetLabels = {'all':'ټول','online':'وزګار','busy':'بوخت','offline':'آفلاین','gps':'ژوندی GPS'};
+
+String fleetText(dynamic value) => value?.toString().trim() ?? '';
+
+String lastContact(dynamic value, DateTime now) {
+  final date = DateTime.tryParse(fleetText(value));
+  if (date == null) return 'نه ده ثبت شوې';
+  final delta = now.difference(date);
+  if (delta.inSeconds < 60) return 'همدا اوس';
+  if (delta.inMinutes < 60) return '${delta.inMinutes} دقیقې مخکې';
+  if (delta.inHours < 24) return '${delta.inHours} ساعته مخکې';
+  return '${delta.inDays} ورځې مخکې';
+}
+
+Rows enrichFleet(Rows data, Rows details) {
+  final byId = {for(final d in details) d['rider_id']: d};
+  return [for(final r in data) {
+    ...r,
+    'phone':byId[r['id']]?['phone'],
+    'vehicle_type':byId[r['id']]?['vehicle_type'],
+  }];
+}
+
+bool matchesRider(RecordData r,String filter,String search) {
+  if(filter=='gps' ? point(r)==null : filter!='all' && r['status']!=filter) return false;
+  return ['name','phone','vehicle_no','zone','order_no','shop']
+    .map((key)=>fleetText(r[key])).join(' ').toLowerCase().contains(search.trim().toLowerCase());
+}
+
+class FleetMap extends StatefulWidget {
   const FleetMap({super.key,this.order});
   final String? order;
   @override
   State<FleetMap> createState()=>_FleetState();
 }
-class _FleetState extends State<FleetMap>{
+
+class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
   final map=MapController();
   late final Timer timer;
   Rows? rows;
   LatLng? pickup;
-  bool loading=false,failed=false;
-  bool mapMoved=false;
+  DateTime? synced;
+  bool loading=false, failed=false, partial=false;
+  String filter='all',search='';
   String? selected;
+  bool? showMap;
+  final list=ScrollController();
+
   @override
   void initState(){
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     refresh();
     timer=Timer.periodic(const Duration(seconds:12),(_){
       if(ModalRoute.of(context)?.isCurrent==true && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)refresh();
     });
   }
+
   @override
-  void dispose(){timer.cancel();map.dispose();super.dispose();}
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed && ModalRoute.of(context)?.isCurrent==true) refresh();
+  }
+
+  @override
+  void dispose(){
+    WidgetsBinding.instance.removeObserver(this);
+    timer.cancel();
+    list.dispose();
+    map.dispose();
+    super.dispose();
+  }
+
   Future<void> refresh() async {
     if(loading)return;
     loading=true;
     try{
       if(widget.order!=null) pickup=point(await control('pickup',widget.order));
-      final data=(await control('fleet',widget.order) as List).cast<RecordData>()
+      final results=await Future.wait<dynamic>([
+        control('fleet',widget.order),
+        rpc('rider_presence').timeout(const Duration(seconds:6)).catchError((Object _) => null),
+      ]);
+      final details=results[1]?['riders'] as List?;
+      final data=enrichFleet((results[0] as List).cast<RecordData>(),
+        details?.cast<RecordData>()??<RecordData>[])
         .where((r)=>widget.order==null || r['status']=='online').toList();
       if(widget.order!=null)data.sort((a,b)=>km(pickup,point(a)).compareTo(km(pickup,point(b))));
-      if(mounted){
-        final firstFix=data.map((row)=>point(row)).whereType<LatLng>().firstOrNull;
-        if(!mapMoved && rows!=null && firstFix!=null && pickup==null){
-          map.move(firstFix,13);
-          mapMoved=true;
-        }
-        setState((){rows=data;failed=false;});
+      if(!mounted)return;
+      setState((){
+        rows=data;
+        synced=DateTime.now();
+        partial=details==null;
+        failed=false;
+      });
+      if(selected!=null){
+        final chosen=data.where((r)=>r['id']==selected).firstOrNull;
+        if(chosen!=null)centerOn(point(chosen));
       }
     }catch(_){if(mounted)setState((){rows=null;failed=true;});}
     finally{loading=false;}
+  }
+
+  void centerOn(LatLng? pos){
+    if(pos==null)return;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted && showMap==true && rows!=null)map.move(pos,15);
+    });
   }
 
   Color color(RecordData r)=>switch(r['status']){
@@ -387,58 +451,181 @@ class _FleetState extends State<FleetMap>{
   String distance(RecordData r){
     final d=km(point(r),destination(r));
     if(!d.isFinite)return '';
-    return ' • ${d.toStringAsFixed(2)} km • نږدې ${(d*3).ceil()} دقیقې';
+    return '${d.toStringAsFixed(2)} km • نږدې ${(d*3).ceil()} دقیقې';
   }
-  Marker pin(LatLng p,IconData icon,Color c,String title,{VoidCallback? tap})=>Marker(
-    point:p,width:38,height:38,child:Tooltip(message:title,child:GestureDetector(
-      onTap:tap,child:CircleAvatar(backgroundColor:c,child:Icon(icon,color:Colors.white,size:21)))));
-  void focus(RecordData r){
-    mapMoved=true;
-    setState(()=>selected=r['id']);
-    final pos=point(r)??destination(r);
-    if(pos!=null)map.move(pos,15);
+
+  void focus(RecordData r,{LatLng? target}){
+    final pos=target??point(r);
+    setState((){
+      selected=target==null?r['id']:null;
+      showMap=true;
+    });
+    centerOn(pos);
+    if(list.hasClients)list.jumpTo(0);
   }
+
   Future<void> assign(RecordData r) async {
-    if(await apply(context,'${r["name"]} ته فرمایش سپارل${distance(r)}',
+    if(await apply(context,'${r["name"]} ته فرمایش سپارل ${distance(r)}',
         ()=>control('assign',widget.order,{'rider':r['id']}))){
       if(mounted)Navigator.pop(context);
     }else if(mounted){await refresh();}
   }
+
+  Future<void> requestGps(RecordData r) async {
+    const message='که موقعیت شریکول غواړې، د Rider اپ کې آنلاین شه، د اډمین لپاره ژوندی GPS فعال کړه او د موقعیت اجازه ورکړه.';
+    await apply(context,'${r["name"]}\n$message',()=>control('notice',r['id'],{
+      'title':'د موقعیت غوښتنه','body':message,
+    }));
+  }
+
+  Future<void> call(String number) async {
+    try {
+      if(await launchUrl(Uri(scheme:'tel',path:number.replaceAll(RegExp(r'[^0-9+]'),''))))return;
+    } catch (_) {}
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:SelectableText(number)));
+  }
+
+  Future<void> orderInfo(String number) async {
+    final future=rpc('list_orders',{'p_search':number,'p_limit':20});
+    await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,
+      builder:(ctx)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(18),
+        child:FutureBuilder<dynamic>(future:future,builder:(_,snapshot){
+          if(snapshot.connectionState!=ConnectionState.done)return const LinearProgressIndicator();
+          final order=(snapshot.data as List?)?.cast<RecordData>().where((e)=>e['order_no']==number).firstOrNull;
+          if(order==null)return const Text('د فرمایش معلومات ترلاسه نه شول');
+          final phone=fleetText(order['buyer_phone']);
+          return Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text(number,style:Theme.of(ctx).textTheme.titleLarge),
+            Text('دوکان • ${order["shop_name"]}'),
+            Text('مشتري • ${order["buyer_name"]}'),
+            Text('پته • ${order["delivery_district"]}، ${order["delivery_street"]}'),
+            Text('ټول • ${order["total"]} AFN   |   کرایه • ${order["delivery_fee"]} AFN'),
+            if(phone.isNotEmpty)OutlinedButton.icon(onPressed:()=>call(phone),icon:const Icon(Icons.call),label:Text(phone,textDirection:TextDirection.ltr)),
+          ]);
+        }))));
+  }
+
+  void gpsHelp()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+    title:const Text('موقعیت څنګه ښکاري؟'),
+    content:const SingleChildScrollView(child:Text('آنلاین حالت د اپ اړیکه ښيي. د نقشې لپاره جلا اجازه پکار ده.\n\n۱. په Rider کې آنلاین شه.\n۲. «د اډمین لپاره ژوندی GPS» فعال کړه.\n۳. د موبایل موقعیت او انټرنېټ فعال کړه او د دقیق موقعیت اجازه ورکړه.\n۴. په اډمین کې نقشه تازه کړه.\n\nله یوې دقیقې زوړ موقعیت پټېږي. د مشتری لپاره شریکول جلا دي.')),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('سمه ده'))]));
+
+  Widget riderCard(RecordData r,bool nearest){
+    final gps=point(r);
+    final phone=fleetText(r['phone']);
+    final vehicle=[r['vehicle_type'],r['vehicle_no']].map(fleetText).where((v)=>v.isNotEmpty).join(' • ');
+    final order=fleetText(r['order_no']);
+    final online=r['status']!='offline';
+    final since=lastContact(r['last_seen_at'],DateTime.now());
+    final eta=distance(r);
+    return Card(key:ValueKey(r['id']),margin:const EdgeInsets.only(bottom:10),
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),
+        side:BorderSide(color:selected==r['id']?color(r):Theme.of(context).colorScheme.outlineVariant)),
+      child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Row(children:[
+          CircleAvatar(backgroundColor:color(r),foregroundColor:Colors.white,child:const Icon(Icons.delivery_dining)),
+          const SizedBox(width:10),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(r['name'],style:Theme.of(context).textTheme.titleMedium),
+            Text(fleetText(r['zone'])),
+          ])),
+          Text(fleetLabels[r['status']]??'',style:TextStyle(color:color(r),fontWeight:FontWeight.bold)),
+        ]),
+        const Divider(height:22),
+        Text('وروستۍ اړیکه • $since'),
+        if(vehicle.isNotEmpty)Text('موټر یا موټرسایکل • $vehicle'),
+        if(order.isEmpty)const Text('روان فرمایش نشته') else ...[
+          Text('فرمایش • $order • ${r["stage"]=="picked_up"?"د مشتري پر لور":"د دوکان پر لور"}'),
+          Text('دوکان • ${r["shop"]??"—"}'),
+        ],
+        const SizedBox(height:6),
+        Row(children:[
+          Icon(gps==null?Icons.gps_off:Icons.gps_fixed,size:18,color:gps==null?Colors.orange.shade800:Colors.green),
+          const SizedBox(width:8),
+          Expanded(child:Text(gps==null?(online?'تازه موقعیت نه دی ترلاسه شوی':'آفلاین دی، موقعیت نه ښکاري'):
+            'GPS • ${TimeOfDay.fromDateTime(DateTime.parse(r["updated"]).toLocal()).format(context)}')),
+        ]),
+        if(eta.isNotEmpty)Text('$eta\nمستقیم واټن، اټکلی وخت په ۲۰ km/h'),
+        Wrap(spacing:8,children:[
+          if(phone.isNotEmpty)TextButton.icon(onPressed:()=>call(phone),icon:const Icon(Icons.call_outlined),label:Text(phone,textDirection:TextDirection.ltr)),
+          if(gps!=null)TextButton.icon(onPressed:()=>focus(r),icon:const Icon(Icons.my_location),label:const Text('رایډر وښیه')),
+          if(gps==null && online)TextButton.icon(onPressed:()=>requestGps(r),icon:const Icon(Icons.send_outlined),label:const Text('موقعیت وغواړه')),
+          if(order.isNotEmpty)TextButton(onPressed:()=>orderInfo(order),child:const Text('د فرمایش معلومات')),
+          if(point(r,'shop_')!=null)TextButton(onPressed:()=>focus(r,target:point(r,'shop_')),child:const Text('دوکان')),
+          if(point(r,'buyer_')!=null)TextButton(onPressed:()=>focus(r,target:point(r,'buyer_')),child:const Text('مشتري')),
+          TextButton(onPressed:()=>notice(context,r['id']),child:const Text('خبرتیا')),
+        ]),
+        if(widget.order!=null)FilledButton(onPressed:()=>assign(r),child:Text(nearest?'نږدې رایډر ټاکل':'رایډر ټاکل')),
+      ])));
+  }
+  Marker pin(LatLng p,IconData icon,Color c,String title,{VoidCallback? tap})=>Marker(
+    point:p,width:38,height:38,child:Tooltip(message:title,child:GestureDetector(
+      onTap:tap,child:CircleAvatar(backgroundColor:c,child:Icon(icon,color:Colors.white,size:21)))));
+
   @override
   Widget build(BuildContext context){
-    final data=rows;
+    final all=rows??<RecordData>[];
+    final data=all.where((r)=>matchesRider(r,filter,search)).toList();
+    final live=data.where((r)=>point(r)!=null).length;
+    final ordered=[...data.where((r)=>r['id']==selected),...data.where((r)=>r['id']!=selected)];
     final markers=<Marker>[
       if(pickup!=null)pin(pickup!,Icons.store,Colors.indigo,'دوکان'),
-      for(final r in data??<RecordData>[])...[
-        if(point(r)!=null)pin(point(r)!,Icons.delivery_dining,color(r),r['name'],tap:()=>focus(r)),
+      for(final r in ordered)...[
         if(point(r,'shop_')!=null)pin(point(r,'shop_')!,Icons.store,Colors.indigo,r['shop']??'دوکان'),
         if(point(r,'buyer_')!=null)pin(point(r,'buyer_')!,Icons.home,Colors.purple,r['order_no']??'مشتري'),
+        if(point(r)!=null)pin(point(r)!,Icons.delivery_dining,color(r),r['name'],tap:()=>focus(r)),
       ],
     ];
-    final first=markers.isEmpty?const LatLng(34.43,70.45):markers.first.point;
+    final first=ordered.map((r)=>point(r)).whereType<LatLng>().firstOrNull??
+      markers.firstOrNull?.point??const LatLng(34.43,70.45);
+    final visible=showMap??markers.isNotEmpty;
     return Scaffold(appBar:AppBar(title:Text(widget.order==null?'ژوندۍ نقشه':'د سیمې وزګار رایډران'),
-      actions:[IconButton(onPressed:refresh,icon:const Icon(Icons.refresh))]),
-      body:failed?retry(refresh):data==null?const Center(child:CircularProgressIndicator()):SafeArea(child:Column(children:[
-        Expanded(flex:5,child:FlutterMap(mapController:map,options:MapOptions(initialCenter:first,initialZoom:13,maxZoom:18),children:[
-          TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName:'com.qamvio.qamvio_admin',maxNativeZoom:18),
-          MarkerLayer(markers:markers),
-          Align(alignment:Alignment.bottomLeft,child:Material(color:Colors.white,
-            child:InkWell(onTap:()=>launchUrl(Uri.parse('https://www.openstreetmap.org/copyright')),
-              child:const Text(' © OpenStreetMap contributors ',style:TextStyle(fontSize:12,color:Colors.black))))),
-        ])),
-        const Text('🟢 وزګار   🟠 بوخت   🔴 آفلاین   🏪 دوکان   🏠 مشتري',textAlign:TextAlign.center),
-        if(widget.order!=null && pickup==null)const Text('د دوکان ځای ثبت نه دی، واټن نه شي محاسبه کېدای.'),
-        const Text('مستقیم واټن • اټکلي وخت په ۲۰ km/h • د سړک مسیر نه دی',textAlign:TextAlign.center),
-        if(markers.isEmpty)const Text('تازه موقعیت نشته'),
-        Expanded(flex:4,child:data.isEmpty?const Center(child:Text('رایډر نشته')):ListView(children:[
-          for(final r in [...data.where((v)=>v['id']==selected),...data.where((v)=>v['id']!=selected)])
-            ListTile(selected:r['id']==selected,onTap:()=>focus(r),
-              leading:Icon(Icons.circle,color:color(r),size:16),
-              title:Text('${r["name"]} · ${r["zone"]}'),
-              subtitle:Text('${r["status"]=="busy"?"بوخت":r["status"]=="online"?"آنلاین":"آفلاین"} ${r["order_no"]??""}${point(r)==null?" • GPS نشته":distance(r)}'),
-              trailing:widget.order==null?null:TextButton(onPressed:()=>assign(r),child:Text(r==data.first && km(pickup,point(r)).isFinite?'تر ټولو نږدې':'ټاکل'))),
-        ])),
-      ])));
+      actions:[
+        IconButton(onPressed:gpsHelp,tooltip:'د GPS لارښود',icon:const Icon(Icons.help_outline)),
+        IconButton(onPressed:refresh,tooltip:'تازه کول',icon:const Icon(Icons.refresh)),
+      ]),
+      body:failed?retry(refresh):rows==null?const Center(child:CircularProgressIndicator()):SafeArea(
+        child:ListView(controller:list,padding:const EdgeInsets.fromLTRB(12,4,12,16),children:[
+          Row(children:[
+            Expanded(child:Text('وروستی تازه والی • ${TimeOfDay.fromDateTime(synced!).format(context)}')),
+            TextButton.icon(onPressed:()=>setState((){showMap=!visible;selected=null;}),
+              icon:Icon(visible?Icons.expand_less:Icons.map_outlined),
+              label:Text(visible?'نقشه پټه کړه':'نقشه وښیه')),
+          ]),
+          Wrap(spacing:6,runSpacing:2,children:[
+            for(final e in fleetLabels.entries)
+              if(widget.order==null || ['all','gps'].contains(e.key))
+                ChoiceChip(label:Text('${e.value}  ${all.where((r)=>matchesRider(r,e.key,"")).length}'),
+                  selected:filter==e.key,onSelected:(_)=>setState((){
+                    filter=e.key;selected=null;showMap=null;
+                  })),
+          ]),
+          const SizedBox(height:8),
+          TextField(onChanged:(value)=>setState((){search=value;selected=null;showMap=null;}),
+            decoration:const InputDecoration(isDense:true,border:OutlineInputBorder(),
+              prefixIcon:Icon(Icons.search),hintText:'نوم، شمېره، سیمه یا فرمایش')),
+          const SizedBox(height:10),
+          if(visible)SizedBox(height:MediaQuery.sizeOf(context).height*.33,child:ClipRRect(
+            borderRadius:BorderRadius.circular(16),child:FlutterMap(mapController:map,
+              options:MapOptions(initialCenter:first,initialZoom:13,maxZoom:18),
+              children:[
+                TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName:'com.qamvio.qamvio_admin',maxNativeZoom:18),
+                MarkerLayer(markers:markers),
+                Align(alignment:Alignment.bottomLeft,child:Material(color:Colors.white,
+                  child:InkWell(onTap:()=>launchUrl(Uri.parse('https://www.openstreetmap.org/copyright')),
+                    child:const Text(' © OpenStreetMap contributors ',style:TextStyle(fontSize:12,color:Colors.black))))),
+              ]))),
+          if(widget.order!=null && pickup==null)const Text('د دوکان ځای ثبت نه دی، واټن نه شي محاسبه کېدای.'),
+          if(partial)const Text('د اړیکو معلومات ترلاسه نه شول. بیا یې تازه کړئ.'),
+          if(live==0 && (filter=='gps'||data.any((r)=>r['status']!='offline')))
+            Card(color:Theme.of(context).colorScheme.secondaryContainer,
+              child:ListTile(onTap:gpsHelp,leading:const Icon(Icons.location_off_outlined),
+                title:const Text('تازه GPS نشته'),
+                subtitle:const Text('په Rider کې «د اډمین لپاره ژوندی GPS» فعال کړئ. د لارښود لپاره دلته کېکاږئ.'))),
+          if(ordered.isEmpty)const Padding(padding:EdgeInsets.all(24),child:Center(child:Text('رایډر ونه موندل شو'))),
+          const SizedBox(height:8),
+          for(final r in ordered)riderCard(r,r==all.first && km(pickup,point(r)).isFinite),
+        ])));
   }
 }
