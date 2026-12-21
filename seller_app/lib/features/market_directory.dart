@@ -453,6 +453,171 @@ class _SellerMarketDirectoryScreenState
   }
 }
 
+class SellerMarketDirectoryPreview extends StatefulWidget {
+  const SellerMarketDirectoryPreview({super.key});
+
+  @override
+  State<SellerMarketDirectoryPreview> createState() =>
+      _SellerMarketDirectoryPreviewState();
+}
+
+class _SellerMarketDirectoryPreviewState
+    extends State<SellerMarketDirectoryPreview> {
+  late Future<Map<String, List<DirectoryRow>>> preview;
+
+  @override
+  void initState() {
+    super.initState();
+    preview = loadPreview();
+  }
+
+  Future<Map<String, List<DirectoryRow>>> loadPreview() async {
+    final client = Supabase.instance.client;
+    final shops = await client
+        .from('shops')
+        .select('id,name,logo_url,district,created_at')
+        .eq('status', 'approved')
+        .order('created_at', ascending: false)
+        .limit(4);
+    final products = await client
+        .from('products')
+        .select('id,shop_id,name,price,updated_at')
+        .eq('is_listed', true)
+        .order('updated_at', ascending: false)
+        .limit(4);
+    return {
+      'shops': List<DirectoryRow>.from(shops),
+      'products': List<DirectoryRow>.from(products),
+    };
+  }
+
+  String nameForShop(List<DirectoryRow> shops, String? id) {
+    for (final shop in shops) {
+      if (shop['id'].toString() == id) {
+        return shop['name']?.toString() ?? 'دوکان';
+      }
+    }
+    return 'دوکان';
+  }
+
+  void openDirectory() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const SellerMarketDirectoryScreen(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: FutureBuilder<Map<String, List<DirectoryRow>>>(
+          future: preview,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Padding(
+                padding: EdgeInsets.all(18),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (snapshot.hasError) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('د بازار معلومات اوس نه ښکاري.'),
+                  TextButton(
+                    onPressed: () => setState(() => preview = loadPreview()),
+                    child: const Text('بیا هڅه وکړه'),
+                  ),
+                ],
+              );
+            }
+            final data = snapshot.data!;
+            final shops = data['shops']!;
+            final products = data['products']!;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'د QAMVIO د بازار دوکانونه',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: openDirectory,
+                      child: const Text('ټول وګوره'),
+                    ),
+                  ],
+                ),
+                if (shops.isEmpty)
+                  const Text('تر اوسه فعال دوکانونه نشته.')
+                else
+                  ...shops.map(
+                    (shop) => ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.storefront_outlined),
+                      title: Text(shop['name']?.toString() ?? 'دوکان'),
+                      subtitle: Text(shop['district']?.toString() ?? ''),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: openDirectory,
+                    ),
+                  ),
+                const Divider(),
+                const Text(
+                  'وروستي لیست شوي محصولات',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (products.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('تر اوسه عام محصولات نه دي لیست شوي.'),
+                  )
+                else
+                  ...products.map(
+                    (product) => ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.inventory_2_outlined),
+                      title: Text(product['name']?.toString() ?? 'محصول'),
+                      subtitle: Text(
+                        nameForShop(shops, product['shop_id']?.toString()),
+                      ),
+                      trailing: Text(
+                        '${(product['price'] as num?)?.toInt() ?? 0} AFN',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onTap: openDirectory,
+                    ),
+                  ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: openDirectory,
+                    icon: const Icon(Icons.arrow_forward),
+                    label: const Text('ټول دوکانونه او محصولات'),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 class _DirectoryImage extends StatelessWidget {
   const _DirectoryImage({
     required this.url,
