@@ -92,31 +92,43 @@ class _SellerMarketDirectoryScreenState
   Future<_SellerMarketDirectoryData> loadDirectory() async {
     final client = Supabase.instance.client;
     // Public catalogue reads only: RLS limits this to approved shops and
-    // products that are listed and not soft-deleted.
-    final shopRows = await client
-        .from('shops')
-        .select('id,name,description,logo_url,district,created_at')
-        .eq('status', 'approved')
-        .order('created_at', ascending: false)
-        .limit(100);
-    final productRows = await client
-        .from('products')
-        .select(
-          'id,shop_id,category_id,name,description,unit,price,stock_qty,weight_kg,updated_at,product_images(url,sort_order)',
-        )
-        .eq('is_listed', true)
-        .order('updated_at', ascending: false)
-        .limit(250);
+    // products that are listed and not soft-deleted. Fetch in pages so the
+    // directory does not silently stop at the first API response page.
+    final shops = <DirectoryRow>[];
+    for (var offset = 0;; offset += 500) {
+      final page = await client
+          .from('shops')
+          .select('id,name,description,logo_url,district,created_at')
+          .eq('status', 'approved')
+          .order('created_at', ascending: false)
+          .range(offset, offset + 499);
+      shops.addAll(List<DirectoryRow>.from(page));
+      if (page.length < 500) break;
+    }
+
+    final products = <DirectoryRow>[];
+    for (var offset = 0;; offset += 500) {
+      final page = await client
+          .from('products')
+          .select(
+            'id,shop_id,category_id,name,description,unit,price,stock_qty,weight_kg,updated_at,product_images(url,sort_order)',
+          )
+          .eq('is_listed', true)
+          .order('updated_at', ascending: false)
+          .range(offset, offset + 499);
+      products.addAll(List<DirectoryRow>.from(page));
+      if (page.length < 500) break;
+    }
+
     final categoryRows = await client
         .from('categories')
         .select('id,name_en,name_ps,name_fa')
         .eq('is_active', true)
-        .order('name_en')
-        .limit(100);
+        .order('name_en');
 
     return _SellerMarketDirectoryData(
-      shops: List<DirectoryRow>.from(shopRows),
-      products: List<DirectoryRow>.from(productRows),
+      shops: shops,
+      products: products,
       categories: List<DirectoryRow>.from(categoryRows),
     );
   }
