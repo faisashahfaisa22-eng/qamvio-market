@@ -69,10 +69,11 @@ ThemeData marketTheme(InkPalette palette, Brightness brightness) {
 }
 
 class MarketFrame extends StatefulWidget {
-  const MarketFrame({super.key, required this.title, required this.home, this.scaffoldMessengerKey});
+  const MarketFrame({super.key, required this.title, required this.home, this.scaffoldMessengerKey, this.updateAppId});
   final String title;
   final Widget home;
   final GlobalKey<ScaffoldMessengerState>? scaffoldMessengerKey;
+  final String? updateAppId;
   @override
   State<MarketFrame> createState() => _MarketFrameState();
 }
