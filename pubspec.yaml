@@ -1,7 +1,7 @@
 name: qamvio_market
 description: QAMVIO MARKET Flutter application
 publish_to: "none"
-version: 1.0.14+16
+version: 1.0.15+17
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -9,8 +9,6 @@ environment:
 dependencies:
   qamvio_chat:
     path: packages/qamvio_chat
-  qamvio_pin:
-    path: packages/qamvio_pin
   qamvio_ui:
     path: packages/qamvio_ui
   flutter:

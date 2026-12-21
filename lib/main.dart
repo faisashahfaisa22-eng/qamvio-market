@@ -1,9 +1,9 @@
-import 'package:qamvio_pin/qamvio_pin.dart';
+import 'checkout_gps.dart';
 import 'package:qamvio_chat/qamvio_chat.dart';
 import 'widgets/delivery_tracking_screen.dart';
 import 'widgets/market_sections.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, PlatformException;
 import 'widgets/photo_viewer.dart';
 import 'widgets/shop_panel.dart';
 import 'state/catalog.dart';
@@ -1607,7 +1607,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final street = TextEditingController();
   final note = TextEditingController();
   late Future<List<Map<String, dynamic>>> zonesFuture;
-  Pin? dropoff;
+  bool locating = false;
+  String? gpsIssue;
+
+  Future<bool> checkVpn() async {
+    if (!await CheckoutGps.vpn()) return mounted;
+    if (!mounted) return false;
+    final useGps = await showDialog<bool>(
+      context: context, builder: (ctx) => AlertDialog(
+        title: const Text('VPN فعال دی'),
+        content: const Text('د سپارلو ځای د موبایل له GPS څخه اخیستل کېږي. که VPN بندول غواړئ، تنظیمات خلاص کړئ او بیا فرمایش تایید کړئ.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('د VPN تنظیمات')),
+          FilledButton(onPressed: () => Navigator.pop(ctx,true), child: const Text('په GPS دوام ورکړئ')),
+        ],
+      ));
+    if (useGps == false && mounted) await CheckoutGps.settings('vpn');
+    return useGps == true;
+  }
   String? selectedZoneId;
   bool busy = false;
   String? error;
@@ -1666,6 +1683,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     try {
       final user = supabase.auth.currentUser;
       if (user == null) throw Exception('Login required');
+      if (!await checkVpn() || !mounted) return;
+      setState(() { locating = true; gpsIssue = null; });
+      late final CheckoutFix dropoff;
+      try {
+        dropoff = await CheckoutGps.locate();
+      } on PlatformException catch (e) {
+        if (mounted) setState(() {
+          gpsIssue = e.code;
+          error = CheckoutGps.message(e.code);
+        });
+        return;
+      } finally {
+        if (mounted) setState(() => locating = false);
+      }
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
+          supabase.auth.currentUser?.id != user.id || cart.items.isEmpty) return;
       final address = await supabase
           .from('addresses')
           .insert({
@@ -1674,8 +1707,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             'province': zone['province'],
             'district': zone['district'],
             'street': street.text.trim(),
-            if (dropoff != null) 'lat': dropoff!.lat,
-            if (dropoff != null) 'lng': dropoff!.lng,
+            'lat': dropoff.lat,
+            'lng': dropoff.lng,
             'zone_id': zone['id'],
           })
           .select('id')
@@ -1731,6 +1764,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   void dispose() {
+    if (locating) unawaited(CheckoutGps.cancel());
     label.dispose();
     street.dispose();
     note.dispose();
@@ -1791,8 +1825,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     value: z['id'].toString(),
                     child: Text('${z['province']} — ${z['district']}'),
                   )).toList(),
-                  onChanged: (value) => setState(() {
-                    if (value != selectedZoneId) dropoff = null;
+                  onChanged: busy ? null : (value) => setState(() {
                     selectedZoneId = value;
                     error = null;
                   }),
@@ -1801,24 +1834,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: label,
+                  enabled: !busy,
                   decoration: const InputDecoration(labelText: 'د پتې نوم (اختیاري)'),
                 ),
                 const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.pin_drop_outlined),
-                  label: Text(dropoff == null ? 'پر نقشه د سپارلو ځای وټاکئ (اختیاري)' : 'ټاکل شوی ځای بدلول'),
-                  onPressed: busy ? null : () async {
-                    final p = await Navigator.push<Pin>(context, MaterialPageRoute<Pin>(
-                      builder: (_) => PlacePicker(shop: false, initial: dropoff)));
-                    if (mounted && p != null) setState(() => dropoff = p);
-                  }),
-                if (dropoff != null) ...[
-                  const Text('د سپارلو ځای به د فرمایش له معلوماتو سره ثبت او د سپارلو لپاره شریک شي.'),
-                  TextButton(onPressed: busy ? null : () => setState(() => dropoff = null),
-                    child: const Text('د نقشې ځای لرې کول')),
-                ],
+                const Card(child: ListTile(
+                  leading: Icon(Icons.gps_fixed),
+                  title: Text('د سپارلو ځای • اوسنی GPS'),
+                  subtitle: Text('په تایید سره به د موبایل دقیق ځای یو ځل د سپارلو لپاره ثبت شي. فرمایش د سپارلو له ځایه وکړئ.'),
+                )),
                 TextFormField(
                   controller: street,
+                  enabled: !busy,
                   minLines: 2,
                   maxLines: 3,
                   decoration: const InputDecoration(
@@ -1831,6 +1858,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: note,
+                  enabled: !busy,
                   minLines: 2,
                   maxLines: 3,
                   decoration: const InputDecoration(
@@ -1877,13 +1905,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   Text(error!, style: const TextStyle(color: Colors.red)),
                 ],
                 const SizedBox(height: 12),
+                if (!busy && (gpsIssue == 'permission' || gpsIssue == 'disabled'))
+                  TextButton.icon(
+                    onPressed: () => CheckoutGps.settings(gpsIssue!),
+                    icon: const Icon(Icons.settings), label: const Text('تنظیمات خلاص کړئ')),
+                if (locating) ...[
+                  const LinearProgressIndicator(),
+                  TextButton(onPressed: CheckoutGps.cancel, child: const Text('د GPS لټون بند کړئ')),
+                ],
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
                     onPressed: busy || zone == null
                         ? null
                         : () => placeOrder(zones),
-                    child: Text(busy ? 'فرمایش ثبتېږي...' : 'فرمایش تایید کړه'),
+                    child: Text(locating ? 'دقیق موقعیت لټول کېږي...' : busy ? 'فرمایش ثبتېږي...' : 'فرمایش تایید کړه'),
                   ),
                 ),
               ],
