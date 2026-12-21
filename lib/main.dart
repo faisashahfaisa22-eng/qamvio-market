@@ -68,6 +68,7 @@ class QamvioApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MarketFrame(title: 'QAMVIO MARKET',
+    updateAppId: 'buyer',
     home: const AuthGate(),
   );
 }
