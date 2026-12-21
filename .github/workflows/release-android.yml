@@ -57,6 +57,26 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Preinstall Android NDK with retry
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          sdkmanager="${sdk_root}/cmdline-tools/latest/bin/sdkmanager"
+          for attempt in 1 2 3; do
+            echo "Installing Android NDK 28.2.13676358 (attempt ${attempt}/3)"
+            set +e
+            yes | "$sdkmanager" --install "ndk;28.2.13676358"
+            sdk_status=${PIPESTATUS[1]}
+            set -e
+            if [ "$sdk_status" -eq 0 ]; then
+              exit 0
+            fi
+            rm -rf "${sdk_root}/ndk/28.2.13676358"
+            sleep "$((attempt * 10))"
+          done
+          echo "::error::Unable to install Android NDK after three attempts."
+          exit 1
+
       - name: Read and validate app versions
         id: versions
         env:
