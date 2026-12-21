@@ -12,6 +12,7 @@ import 'package:qamvio_core/auth_error_message.dart';
 import 'core/secure_auth_storage.dart';
 import 'package:qamvio_core/password_policy.dart';
 import 'features/wallet/wallet_snapshot.dart';
+import 'features/market_directory.dart';
 import 'core/order_workflow.dart';
 import 'core/seller_push_notifications.dart';
 
@@ -1173,6 +1174,8 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
               },
             ),
             const SizedBox(height: 18),
+            const SellerMarketDirectoryPreview(),
+            const SizedBox(height: 12),
             const Text('یادونه',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
             const SizedBox(height: 8),
