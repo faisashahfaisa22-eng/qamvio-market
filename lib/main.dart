@@ -1,3 +1,4 @@
+import 'package:qamvio_chat/qamvio_chat.dart';
 import 'widgets/delivery_tracking_screen.dart';
 import 'widgets/market_sections.dart';
 import 'package:share_plus/share_plus.dart';
@@ -941,6 +942,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const MarketTitle('MARKET'), actions: [
+      const ChatInboxButton(),
       const AppearanceButton(),
       IconButton(tooltip: 'خبرتیاوې', onPressed: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const BuyerNotificationsScreen())),
@@ -1464,6 +1466,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             ),
           ),
           const SizedBox(height: 14),
+          if (product['shop_id'] != null && product['is_listed'] == true)
+            ContactSeller(product: product['id'].toString()),
           if (product['shop_id'] != null && product['is_listed'] == true)
             ShopPanel(shopId: product['shop_id'].toString()),
           const SizedBox(height: 12),

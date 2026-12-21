@@ -1,3 +1,4 @@
+import 'package:qamvio_chat/qamvio_chat.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
 import 'dart:io';
@@ -1108,7 +1109,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const MarketTitle('SELLER'),
-        actions: const [AppearanceButton()],
+        actions: const [ChatInboxButton(seller: true), AppearanceButton()],
       ),
       body: RefreshIndicator(
         onRefresh: () async {
