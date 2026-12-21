@@ -123,14 +123,11 @@ class _MarketFrameState extends State<MarketFrame> {
     darkTheme: marketTheme(palette, Brightness.dark), themeMode: mode,
     builder: (context, child) => Directionality(
       textDirection: TextDirection.rtl,
-      child: widget.updateAppId == null
-          ? child ?? const SizedBox.shrink()
-          : AppUpdateGate(
-              appId: widget.updateAppId!,
-              child: child ?? const SizedBox.shrink(),
-            ),
+      child: child ?? const SizedBox.shrink(),
     ),
-    home: widget.home,
+    home: widget.updateAppId == null
+        ? widget.home
+        : AppUpdateGate(appId: widget.updateAppId!, child: widget.home),
   );
 }
 
