@@ -1174,25 +1174,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
               },
             ),
             const SizedBox(height: 18),
-            Card(
-              child: ListTile(
-                leading: const CircleAvatar(
-                  child: Icon(Icons.store_mall_directory_outlined),
-                ),
-                title: const Text('د QAMVIO د بازار دوکانونه'),
-                subtitle: const Text(
-                  'ټول فعال دوکانونه او د هغوی عام محصولات وګوره.',
-                ),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const SellerMarketDirectoryScreen(),
-                    ),
-                  );
-                },
-              ),
-            ),
+            const SellerMarketDirectoryPreview(),
             const SizedBox(height: 12),
             const Text('یادونه',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
