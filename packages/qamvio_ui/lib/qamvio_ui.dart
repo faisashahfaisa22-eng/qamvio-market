@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'app_update.dart';
 
 enum InkPalette {
   jade('زمردي', Color(0xff006850), Color(0xff003f38), Color(0xff86f6cf)),
