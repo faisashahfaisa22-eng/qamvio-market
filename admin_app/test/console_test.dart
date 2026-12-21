@@ -2,6 +2,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_admin/control_center.dart';
 
 void main(){
+  test('availability and GPS are independent, filter and search use real fields',(){
+    final row=<String,dynamic>{'id':'r','name':'Test Driver','status':'online','zone':'Test area'};
+    expect(matchesRider(row,'online','driver'),isTrue);
+    expect(matchesRider(row,'gps',''),isFalse);
+    expect(matchesRider(row,'offline',''),isFalse);
+    expect(matchesRider({...row,'lat':34,'lng':70},'gps','area'),isTrue);
+  });
+  test('contact details only join by rider ID and cannot replace current status',(){
+    final rows=enrichFleet([{'id':'one','status':'online'},{'id':'two'}],
+      [{'rider_id':'two','phone':'123'},{'rider_id':'one','phone':'456','status':'offline'}]);
+    expect(rows.first['phone'],'456');
+    expect(rows.first['status'],'online');
+    expect(matchesRider(rows.first,'online','456'),isTrue);
+    expect(matchesRider(rows.last,'all','456'),isFalse);
+  });
+  test('missing heartbeat has no invented time',(){
+    final now=DateTime.utc(2026,1,1,9,10);
+    expect(lastContact(null,now),'نه ده ثبت شوې');
+    expect(lastContact('2026-01-01T09:05:00Z',now),'5 دقیقې مخکې');
+  });
   test('GPS distance and missing or invalid fixes',(){
     final p=point({'lat':34,'lng':70});
     expect(km(p,p),0);
