@@ -284,7 +284,7 @@ class _RiderHomeState extends State<RiderHome> {
     final signedIn = db.auth.currentSession != null;
     final visible = offers.where((o) => !dismissed.contains(o['order_id'].toString())).toList();
     final colors = Theme.of(context).colorScheme;
-    return Scaffold(appBar: AppBar(title: const MarketTitle('RIDER'), actions: [
+    return Scaffold(appBar: AppBar(title: const MarketTitle('RIDER', logo: 'assets/qamvio_rider.webp'), actions: [
       const AppearanceButton(),
       if (signedIn) IconButton(tooltip: 'خبرتیاوې', icon: const Icon(Icons.notifications_outlined),
         onPressed: () async {
@@ -309,7 +309,7 @@ class _RiderHomeState extends State<RiderHome> {
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       if (!signedIn) ...[
-        const MarketBanner(title: 'د ډرایور حساب', subtitle: 'خپل فرمایشونه او د سپارلو معلومات دلته وګوره.', icon: Icons.delivery_dining),
+        const MarketBanner(logo: 'assets/qamvio_rider.webp', title: 'د ډرایور حساب', subtitle: 'خپل فرمایشونه او د سپارلو معلومات دلته وګوره.', icon: Icons.delivery_dining),
         const SizedBox(height: 24),
         TextField(controller: email, textDirection: TextDirection.ltr, keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(labelText: 'ایمیل', prefixIcon: Icon(Icons.mail_outline))),
@@ -330,7 +330,7 @@ class _RiderHomeState extends State<RiderHome> {
         ),
       ] else ...[
         dispatchPanel(),
-        MarketBanner(title: 'د سپارلو چارې', icon: Icons.delivery_dining,
+        MarketBanner(logo: 'assets/qamvio_rider.webp', title: 'د سپارلو چارې', icon: Icons.delivery_dining,
           subtitle: 'روان فرمایشونه: ${jobs.length}     موجود: ${visible.length}'),
         const SizedBox(height: 18),
         Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
