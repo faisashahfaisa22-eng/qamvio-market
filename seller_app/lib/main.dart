@@ -419,7 +419,7 @@ class _SellerAuthScreenState extends State<SellerAuthScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Align(alignment: AlignmentDirectional.centerEnd, child: AppearanceButton()),
-                    const MarketBanner(title: 'QAMVIO SELLER', subtitle: 'د خپل دوکان مدیریت په یوه ځای کې', icon: Icons.storefront_rounded),
+                    const MarketBanner(logo: 'assets/qamvio_seller.webp', title: 'QAMVIO SELLER', subtitle: 'د خپل دوکان مدیریت په یوه ځای کې', icon: Icons.storefront_rounded),
                     const SizedBox(height: 30),
                     Text(
                       waitingForEmail
@@ -772,7 +772,7 @@ class _SellerAccessGateState extends State<SellerAccessGate> {
         final access = snapshot.data!;
         if (access.isAdmin) {
           return Scaffold(
-            appBar: AppBar(title: const MarketTitle('SELLER')),
+            appBar: AppBar(title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp')),
             body: Center(child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1108,7 +1108,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const MarketTitle('SELLER'),
+        title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp'),
         actions: const [ChatInboxButton(seller: true), AppearanceButton()],
       ),
       body: RefreshIndicator(

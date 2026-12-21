@@ -177,12 +177,17 @@ class AppearanceButton extends StatelessWidget {
 }
 
 class MarketTitle extends StatelessWidget {
-  const MarketTitle(this.section, {super.key});
+  const MarketTitle(this.section, {super.key, this.logo});
+  final String? logo;
   final String section;
   @override
   Widget build(BuildContext context) => FittedBox(
     fit: BoxFit.scaleDown,
     child: Row(textDirection: TextDirection.ltr, mainAxisSize: MainAxisSize.min, children: [
+      if (logo != null) ...[
+        _BrandImage(asset: logo!, size: 44),
+        const SizedBox(width: 8),
+      ],
       Text('QAMVIO', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 21,
         letterSpacing: .4, color: Theme.of(context).colorScheme.primary)),
       const SizedBox(width: 7),
@@ -203,8 +208,23 @@ BoxDecoration marketGradient(BuildContext context) {
   );
 }
 
+class _BrandImage extends StatelessWidget {
+  const _BrandImage({required this.asset, required this.size});
+  final String asset;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * .16),
+    child: Image.asset(asset, width: size, height: size, fit: BoxFit.contain,
+      cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
+      excludeFromSemantics: true),
+  );
+}
+
 class MarketBanner extends StatelessWidget {
-  const MarketBanner({super.key, required this.title, required this.subtitle, required this.icon});
+  const MarketBanner({super.key, required this.title, required this.subtitle, required this.icon, this.logo});
+  final String? logo;
   final String title, subtitle;
   final IconData icon;
   @override
@@ -224,7 +244,10 @@ class MarketBanner extends StatelessWidget {
               Text(subtitle, style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xfff4f8ff))),
             ])),
             const SizedBox(width: 12),
-            DecoratedBox(decoration: BoxDecoration(color: const Color(0x25ffffff),
+            if (logo != null)
+              _BrandImage(asset: logo!, size: 80)
+            else
+              DecoratedBox(decoration: BoxDecoration(color: const Color(0x25ffffff),
               borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white30)),
               child: Padding(padding: const EdgeInsets.all(12),
                 child: Icon(icon, size: 32, color: const Color(0xffffe1a6)))),
