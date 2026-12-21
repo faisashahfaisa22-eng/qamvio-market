@@ -416,7 +416,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Align(alignment: AlignmentDirectional.centerEnd, child: AppearanceButton()),
-              const MarketBanner(title: 'QAMVIO MARKET', subtitle: 'خپل بازار، په خپل موبایل کې', icon: Icons.shopping_bag_outlined),
+              const MarketBanner(logo: 'assets/qamvio_market.webp', title: 'QAMVIO MARKET', subtitle: 'خپل بازار، په خپل موبایل کې', icon: Icons.shopping_bag_outlined),
               const SizedBox(height: 28),
               Text(
                 waitingForVerification
@@ -941,7 +941,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const MarketTitle('MARKET'), actions: [
+    appBar: AppBar(title: const MarketTitle('MARKET', logo: 'assets/qamvio_market.webp'), actions: [
       const ChatInboxButton(),
       const AppearanceButton(),
       IconButton(tooltip: 'خبرتیاوې', onPressed: () => Navigator.of(context).push(
