@@ -1,12 +1,14 @@
 name: qamvio_seller
 description: QAMVIO SELLER merchant application
 publish_to: "none"
-version: 1.0.6+8
+version: 1.0.7+9
 
 environment:
   sdk: ">=3.12.0 <4.0.0"
 
 dependencies:
+  qamvio_chat:
+    path: ../packages/qamvio_chat
   qamvio_ui:
     path: ../packages/qamvio_ui
   flutter:

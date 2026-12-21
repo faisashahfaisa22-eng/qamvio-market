@@ -1,0 +1,10 @@
+name: qamvio_chat
+publish_to: none
+version: 1.0.0
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  image_picker: ^1.1.2
+  supabase_flutter: ^2.8.4
