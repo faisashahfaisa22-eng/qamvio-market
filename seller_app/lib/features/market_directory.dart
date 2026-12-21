@@ -479,15 +479,21 @@ class _SellerMarketDirectoryPreviewState
         .eq('status', 'approved')
         .order('created_at', ascending: false)
         .limit(4);
-    final products = await client
-        .from('products')
-        .select('id,shop_id,name,price,updated_at')
-        .eq('is_listed', true)
-        .order('updated_at', ascending: false)
-        .limit(4);
+    final productRows = <DirectoryRow>[];
+    final shopIds = shops.map((shop) => shop['id'].toString()).toList();
+    if (shopIds.isNotEmpty) {
+      final products = await client
+          .from('products')
+          .select('id,shop_id,name,price,updated_at')
+          .inFilter('shop_id', shopIds)
+          .eq('is_listed', true)
+          .order('updated_at', ascending: false)
+          .limit(4);
+      productRows.addAll(List<DirectoryRow>.from(products));
+    }
     return {
       'shops': List<DirectoryRow>.from(shops),
-      'products': List<DirectoryRow>.from(products),
+      'products': productRows,
     };
   }
 
