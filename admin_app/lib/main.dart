@@ -174,6 +174,7 @@ class _AdminLoginState extends State<AdminLogin> {
 Future<void> signOutWithFeedback(BuildContext context) async {
   try {
     await supabase.auth.signOut(scope: SignOutScope.local);
+    if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

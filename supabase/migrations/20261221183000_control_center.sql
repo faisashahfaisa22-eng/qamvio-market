@@ -40,9 +40,9 @@ for each row execute function qamvio_private.dispatch_offline();
 
 create function qamvio_private.control_center(op text, target uuid, data jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare result jsonb; ord public.orders; old_item public.products; who uuid; amount int; note text:=btrim(data->>'body');
+declare result jsonb; ord public.orders; old_item public.products; who uuid; amount int; v_note text:=btrim(data->>'body');
 begin
- if auth.uid() is null or not qamvio_private.is_admin() then raise exception 'Admin only'; end if;
+ if auth.uid() is null or qamvio_private.is_admin() is not true then raise exception 'Admin only'; end if;
  if op='summary' then
    return qamvio_private.admin_dashboard_summary() || jsonb_build_object(
    'earned',(select coalesce(sum(commission_amount),0) from public.orders where status='delivered'),
@@ -107,27 +107,27 @@ begin
      update public.products set regular_price=price,price=(data->>'price')::bigint where id=target;
    else raise exception 'Offer changed'; end if;
  elsif op='notice' then
-   if coalesce(length(note),0) not between 1 and 500 or coalesce(length(btrim(data->>'title')),0) not between 1 and 90 then raise exception 'Invalid notice'; end if;
+   if coalesce(length(v_note),0) not between 1 and 500 or coalesce(length(btrim(data->>'title')),0) not between 1 and 90 then raise exception 'Invalid notice'; end if;
    insert into public.notifications(user_id,title,body)
-   select u.id,btrim(data->>'title'),note from public.users u where u.is_active and
+   select u.id,btrim(data->>'title'),v_note from public.users u where u.is_active and
    (u.id=target or (target is null and (data->>'group'='all' or exists(
      select from public.user_roles ur where ur.user_id=u.id and ur.role=data->>'group'))));
    get diagnostics amount = row_count;
    if amount=0 then raise exception 'No recipients'; end if;
  elsif op='cancel' then
    select * into strict ord from public.orders where id=target for update;
-   if ord.status not in ('placed','accepted','preparing','ready') or ord.payment_status<>'unpaid' or coalesce(length(note),0) not between 1 and 300 then raise exception 'Cannot cancel'; end if;
+   if ord.status not in ('placed','accepted','preparing','ready') or ord.payment_status<>'unpaid' or coalesce(length(v_note),0) not between 1 and 300 then raise exception 'Cannot cancel'; end if;
    perform 1 from public.deliveries where order_id=target for update;
    if exists(select from public.deliveries where order_id=target and (rider_id is not null or status='picked_up')) then raise exception 'Already assigned'; end if;
    perform set_config('app.movement_type','cancel_restock',true);
    perform set_config('app.order_id',target::text,true);
    perform set_config('app.movement_note','Admin cancellation',true);
    update public.products p set stock_qty=p.stock_qty+i.qty from public.order_items i where i.order_id=target and p.id=i.product_id;
-   update public.orders set status='cancelled',cancelled_by=auth.uid(),cancel_reason=note where id=target;
+   update public.orders set status='cancelled',cancelled_by=auth.uid(),cancel_reason=v_note where id=target;
    update public.deliveries set status='failed' where order_id=target;
    update public.payments set status='failed' where order_id=target and status='pending';
-   insert into public.order_status_history(order_id,status,changed_by,note) values(target,'cancelled',auth.uid(),note);
-   insert into public.notifications(user_id,title,body) select id,ord.order_no||' لغوه شو',note from public.users
+   insert into public.order_status_history(order_id,status,changed_by,note) values(target,'cancelled',auth.uid(),v_note);
+   insert into public.notifications(user_id,title,body) select id,ord.order_no||' لغوه شو',v_note from public.users
     where id in (ord.buyer_id,(select owner_id from public.shops where id=ord.shop_id));
  else raise exception 'Unknown operation'; end if;
  perform qamvio_private.write_admin_audit('console_'||op,'control_center',target,null,data);

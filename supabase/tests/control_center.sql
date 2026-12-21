@@ -46,6 +46,18 @@ BEGIN
     perform public.qm_control_center(code,shop);
   end loop;
   if not exists(select from jsonb_array_elements(public.qm_control_center('fleet')) x where x->>'id'=rider::text and x->>'lat'='34') then raise exception 'Missing GPS'; end if;
+  reset role;
+  update qamvio_private.dispatch_position set updated=now()-interval '61 seconds' where dispatch_position.rider=(select user_id from public.riders where zone_id=zone);
+  set local role authenticated;
+  if exists(select from jsonb_array_elements(public.qm_control_center('fleet')) x where x->>'id'=rider::text and x->>'lat' is not null) then raise exception 'Stale GPS'; end if;
+  perform set_config('request.jwt.claim.sub',rider::text,true);
+  perform public.qm_dispatch_update(34,70);
+  perform public.qm_dispatch_update(null,null);
+  reset role;
+  if exists(select from qamvio_private.dispatch_position where dispatch_position.rider=(select user_id from public.riders where zone_id=zone)) then raise exception 'Opt out retained'; end if;
+  set local role authenticated;
+  perform public.qm_dispatch_update(34,70);
+  perform set_config('request.jwt.claim.sub',admin_user::text,true);
   perform public.qm_control_center('discount',prod,'{"current":100,"price":80}');
   perform public.qm_control_center('restore',prod,'{"current":80}');
   perform public.qm_control_center('visibility',prod,'{"current":100,"show":false}');

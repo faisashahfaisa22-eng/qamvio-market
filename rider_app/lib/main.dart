@@ -286,6 +286,24 @@ class _RiderHomeState extends State<RiderHome> {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(appBar: AppBar(title: const MarketTitle('RIDER'), actions: [
       const AppearanceButton(),
+      if (signedIn) IconButton(tooltip: 'خبرتیاوې', icon: const Icon(Icons.notifications_outlined),
+        onPressed: () async {
+          final inbox = db.from('notifications').select('title,body,created_at')
+              .eq('user_id', db.auth.currentUser!.id).order('created_at', ascending: false).limit(60);
+          await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+            title: const Text('خبرتیاوې'),
+            content: SizedBox(width: 400, height: 380, child: FutureBuilder<List<Map<String,dynamic>>>(
+              future: inbox, builder: (_, snap) {
+                if (snap.hasError) return const Text('خبرتیاوې ترلاسه نه شوې');
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                if (snap.data!.isEmpty) return const Text('خبرتیا نشته');
+                return ListView(children: [
+                  for (final row in snap.data!) ListTile(title: Text(row['title']), subtitle: Text(row['body'])),
+                ]);
+              })),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بېرته'))],
+          ));
+        }),
       if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await dispatch.stop(); await tracker.stop(); await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
     ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
       if (busy) const LinearProgressIndicator(),

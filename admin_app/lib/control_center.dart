@@ -159,6 +159,7 @@ class Records extends StatefulWidget {
 class _RecordsState extends State<Records> {
   String get kind=>widget.kind;
   String q='';
+  String role='all';
   int offset=0;
   bool get paged=>!['zones','categories'].contains(kind);
   late Future<Rows> future=fetch();
@@ -166,6 +167,7 @@ class _RecordsState extends State<Records> {
     final dynamic result=['zones','categories','products'].contains(kind)
       ? await control(kind,widget.shop,{'q':q,'offset':offset})
       : await rpc('list_$kind',{'p_limit':50,'p_offset':offset,
+        if(kind=='users' && role!='all')'p_role':role,
         if(q.isNotEmpty) 'p_search':q});
     return (result as List).cast<RecordData>();
   }
@@ -259,6 +261,10 @@ class _RecordsState extends State<Records> {
       IconButton(onPressed:reload,icon:const Icon(Icons.refresh)),
     ]),
     body:Column(children:[
+      if(kind=='users')Wrap(spacing:6,children:[
+        for(final e in const {'all':'ټول','buyer':'مشتریان','seller':'دوکانداران','rider':'رایډران'}.entries)
+          ChoiceChip(label:Text(e.value),selected:role==e.key,onSelected:(_){role=e.key;offset=0;reload();}),
+      ]),
       if(['users','shops','orders','deliveries','products','reviews'].contains(kind))
         Padding(padding:const EdgeInsets.all(12),child:TextField(
           decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'لټون'),
@@ -405,6 +411,7 @@ class _FleetState extends State<FleetMap>{
             child:InkWell(onTap:()=>launchUrl(Uri.parse('https://www.openstreetmap.org/copyright')),
               child:const Text(' © OpenStreetMap contributors ',style:TextStyle(fontSize:12,color:Colors.black))))),
         ])),
+        const Text('🟢 وزګار   🟠 بوخت   🔴 آفلاین   🏪 دوکان   🏠 مشتري',textAlign:TextAlign.center),
         if(widget.order!=null && pickup==null)const Text('د دوکان ځای ثبت نه دی، واټن نه شي محاسبه کېدای.'),
         const Text('مستقیم واټن • اټکلي وخت په ۲۰ km/h • د سړک مسیر نه دی',textAlign:TextAlign.center),
         if(markers.isEmpty)const Text('تازه موقعیت نشته'),
@@ -414,7 +421,7 @@ class _FleetState extends State<FleetMap>{
               leading:Icon(Icons.circle,color:color(r),size:16),
               title:Text('${r["name"]} · ${r["zone"]}'),
               subtitle:Text('${r["status"]=="busy"?"بوخت":r["status"]=="online"?"آنلاین":"آفلاین"} ${r["order_no"]??""}${point(r)==null?" • GPS نشته":distance(r)}'),
-              trailing:widget.order==null?null:TextButton(onPressed:()=>assign(r),child:const Text('ټاکل'))),
+              trailing:widget.order==null?null:TextButton(onPressed:()=>assign(r),child:Text(r==data.first && km(pickup,point(r)).isFinite?'تر ټولو نږدې':'ټاکل'))),
         ])),
       ])));
   }
