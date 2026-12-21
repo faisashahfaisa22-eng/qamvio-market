@@ -1,3 +1,4 @@
+import 'control_center.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -61,7 +62,10 @@ class QamvioAdminApp extends StatelessWidget {
           key: ValueKey(id),
           check: () async => await supabase.rpc('qm_is_admin') == true &&
               supabase.auth.currentUser?.id == id,
-          dashboard: (_) => const AdminShopApprovalScreen(),
+          dashboard: (ctx) => ControlHome(
+            approvals: (_) => const AdminShopApprovalScreen(),
+            logout: () => signOutWithFeedback(ctx),
+          ),
         );
       },
     ),

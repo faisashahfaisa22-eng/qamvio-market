@@ -29,6 +29,7 @@ class _RiderHomeState extends State<RiderHome> {
   bool needsApproval = false;
   bool isOnline = false;
   bool isBusyOnDelivery = false;
+  late final dispatch = RiderLocationTracker(db, dispatch: true);
   late final tracker = RiderLocationTracker(db);
   StreamSubscription<AuthState>? sessionEvents;
   Timer? polling;
@@ -37,9 +38,13 @@ class _RiderHomeState extends State<RiderHome> {
   @override
   void initState() {
     super.initState();
+    dispatch.addListener(() { if (mounted) setState(() {}); });
     tracker.addListener(() { if (mounted) setState(() {}); });
     sessionEvents = db.auth.onAuthStateChange.listen((event) {
-      if (mounted && event.session == null) tracker.stop();
+      if (mounted && event.session == null) {
+        tracker.stop();
+        dispatch.stop();
+      }
     });
     if (db.auth.currentSession != null) refresh();
     polling = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -52,6 +57,7 @@ class _RiderHomeState extends State<RiderHome> {
   void dispose() {
     polling?.cancel();
     sessionEvents?.cancel();
+    dispatch.dispose();
     tracker.dispose();
     email.dispose();
     password.dispose();
@@ -125,6 +131,7 @@ class _RiderHomeState extends State<RiderHome> {
         jobs = activeJobs(result, allowed);
         offers = List<dynamic>.from(available as List);
       });
+      if (!isOnline && !isBusyOnDelivery) await dispatch.stop();
       if (!jobs.any((j) => j['delivery_status'] == 'picked_up' &&
           j['delivery_id'] == tracker.deliveryId)) await tracker.stop();
     } on PostgrestException catch (e) {
@@ -139,8 +146,48 @@ class _RiderHomeState extends State<RiderHome> {
             e.message.contains('Rider profile not found');
       });
       await tracker.stop();
+      await dispatch.stop();
       if (!needsApproval) rethrow;
     }
+  }
+  Future<void> shareWithAdmin() async {
+    final consent = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('له اډمین سره ژوندی موقعیت شریکوې؟'),
+      content: const Text('د نږدې فرمایش موندلو لپاره اډمین ستا وروستی موقعیت ویني، حتی که بل اپ پرانیزې. آفلاین کېدو یا د تڼۍ په بندولو سره شریکول بندېږي. زوړ موقعیت تر یوې دقیقې وروسته پټېږي.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('نه')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('هو، شریک یې کړه')),
+      ],
+    ));
+    if (mounted && consent == true && (isOnline || isBusyOnDelivery)) {
+      await dispatch.start(db.auth.currentUser!.id);
+    }
+  }
+
+  Widget dispatchPanel() {
+    final state = dispatch.state;
+    return Card(child: Column(children: [
+      SwitchListTile(
+        secondary: const Icon(Icons.gps_fixed),
+        title: const Text('د اډمین لپاره ژوندی GPS'),
+        subtitle: Text(switch (state) {
+          TrackingState.active => 'اډمین ستا موقعیت ویني',
+          TrackingState.connecting => 'د GPS سیګنال ته انتظار دی',
+          TrackingState.needsPermission => 'د موقعیت اجازه ورکړه',
+          TrackingState.serviceDisabled => 'د موبایل GPS فعال کړه',
+          TrackingState.failed => 'موقعیت ونه لېږل شو',
+          TrackingState.off => isOnline || isBusyOnDelivery ? 'شریکول اختیاري دي' : 'لومړی آنلاین شه',
+        }),
+        value: dispatch.deliveryId != null,
+        onChanged: busy || !(isOnline || isBusyOnDelivery) ? null :
+          (v) => run(v ? shareWithAdmin : dispatch.stop),
+      ),
+      if ([TrackingState.needsPermission,TrackingState.serviceDisabled,TrackingState.failed].contains(state))
+        Wrap(children: [
+          TextButton(onPressed: dispatch.openSettings, child: const Text('تنظیمات')),
+          TextButton(onPressed: () => run(shareWithAdmin), child: const Text('بیا هڅه')),
+        ]),
+    ]));
   }
   Widget sharingPanel(String id) {
     final here = tracker.deliveryId == id;
@@ -239,7 +286,7 @@ class _RiderHomeState extends State<RiderHome> {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(appBar: AppBar(title: const MarketTitle('RIDER'), actions: [
       const AppearanceButton(),
-      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await tracker.stop(); await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
+      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await dispatch.stop(); await tracker.stop(); await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
     ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -264,6 +311,7 @@ class _RiderHomeState extends State<RiderHome> {
           label: const Text('د ډرایور اجازه بیا وګوره'),
         ),
       ] else ...[
+        dispatchPanel(),
         MarketBanner(title: 'د سپارلو چارې', icon: Icons.delivery_dining,
           subtitle: 'روان فرمایشونه: ${jobs.length}     موجود: ${visible.length}'),
         const SizedBox(height: 18),
@@ -297,6 +345,7 @@ class _RiderHomeState extends State<RiderHome> {
                 : () => run(() async {
                     await db.rpc('qm_rider_set_availability', params: {'p_is_available': true});
                     await load();
+                    if (mounted && isOnline) await shareWithAdmin();
                   }),
             label: const Text('آنلاین شه'),
           ),
@@ -304,6 +353,7 @@ class _RiderHomeState extends State<RiderHome> {
             onPressed: busy || !isOnline
                 ? null
                 : () => run(() async {
+                    await dispatch.stop();
                     await db.rpc('qm_rider_set_availability', params: {'p_is_available': false});
                     await load();
                   }),
