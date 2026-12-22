@@ -1,5 +1,6 @@
 import 'rider_connection.dart';
 import 'location_tracker.dart';
+import 'rider_live_map.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'assigned_jobs.dart';
 import 'delivery_dialog.dart';
@@ -385,6 +386,20 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
         ),
       ] else ...[
         dispatchPanel(),
+        RiderLiveMap(
+          position: dispatch.confirmed,
+          isSharing: dispatch.state == TrackingState.active,
+          lastUpdated: dispatch.lastSent,
+          status: switch (dispatch.state) {
+            TrackingState.off => 'آنلاین شه او د GPS ژوندی شریکول فعال کړه.',
+            TrackingState.connecting => 'د GPS موقعیت ترلاسه کېږي…',
+            TrackingState.needsPermission => 'د موبایل له تنظیماتو د موقعیت اجازه ورکړه.',
+            TrackingState.serviceDisabled => 'د موبایل GPS فعال کړه.',
+            TrackingState.failed => 'GPS سیګنال او انټرنېټ وګوره، بیا هڅه وکړه.',
+            TrackingState.active => 'د GPS موقعیت ترلاسه کېږي…',
+          },
+        ),
+        const SizedBox(height: 12),
         MarketBanner(logo: 'assets/qamvio_rider.webp', title: 'د سپارلو چارې', icon: Icons.delivery_dining,
           subtitle: 'روان فرمایشونه: ${jobs.length}     موجود: ${visible.length}'),
         const SizedBox(height: 18),
