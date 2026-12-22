@@ -44,3 +44,12 @@ Database schema and production data are not changed by Flutter builds.
 
 ## Security review
 See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for the latest read-only Supabase access-control and migration-history audit, including the remaining Dashboard Auth setting.
+
+## Contact
+
+For QAMVIO project enquiries and support, contact the project owner:
+
+- **Email:** faisalsafi273@gmail.com
+- **WhatsApp:** +93 773 582 350
+
+These contact details are published with the owner's permission.
