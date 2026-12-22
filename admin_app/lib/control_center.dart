@@ -582,7 +582,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
         if(eta.isNotEmpty)Text('$eta\nمستقیم واټن، اټکلی وخت په ۲۰ km/h'),
         Wrap(spacing:8,children:[
           if(phone.isNotEmpty)TextButton.icon(onPressed:()=>call(phone),icon:const Icon(Icons.call_outlined),label:Text(phone,textDirection:TextDirection.ltr)),
-          if(gps!=null)TextButton.icon(onPressed:()=>focus(r),icon:const Icon(Icons.my_location),label:const Text('رایډر وښیه')),
+          if(gps!=null)TextButton.icon(onPressed:()=>focus(r),icon:const Icon(Icons.my_location),label:const Text('تعقیب')),
           if(gps==null && online)TextButton.icon(onPressed:()=>requestGps(r),icon:const Icon(Icons.send_outlined),label:const Text('موقعیت وغواړه')),
           if(order.isNotEmpty)TextButton(onPressed:()=>orderInfo(order),child:const Text('د فرمایش معلومات')),
           if(point(r,'shop_')!=null)TextButton(onPressed:()=>focus(r,target:point(r,'shop_')),child:const Text('دوکان')),
@@ -631,6 +631,21 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
               icon:Icon(visible?Icons.expand_less:Icons.map_outlined),
               label:Text(visible?'نقشه پټه کړه':'نقشه وښیه')),
           ]),
+          Row(children:[
+            for(final item in [
+              ('online','آنلاین',Colors.green),
+              ('busy','بوخت',Colors.orange),
+              ('offline','آفلاین',Colors.blueGrey),
+            ])
+              Expanded(child:Card(
+                margin:const EdgeInsets.symmetric(horizontal:3,vertical:5),
+                child:Padding(padding:const EdgeInsets.symmetric(vertical:10,horizontal:4),
+                  child:Column(children:[
+                    Text('${all.where((r)=>r['status']==item.$1).length}',
+                      style:TextStyle(fontSize:23,fontWeight:FontWeight.bold,color:item.$3)),
+                    Text(item.$2,style:const TextStyle(fontSize:12)),
+                  ])))),
+          ]),
           Wrap(spacing:6,runSpacing:2,children:[
             for(final e in fleetLabels.entries)
               if(widget.order==null || ['all','gps'].contains(e.key))
@@ -644,7 +659,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
             decoration:const InputDecoration(isDense:true,border:OutlineInputBorder(),
               prefixIcon:Icon(Icons.search),hintText:'نوم، شمېره، سیمه یا فرمایش')),
           const SizedBox(height:10),
-          if(visible)SizedBox(height:MediaQuery.sizeOf(context).height*.33,child:ClipRRect(
+          if(visible)SizedBox(height:MediaQuery.sizeOf(context).height*.48,child:ClipRRect(
             borderRadius:BorderRadius.circular(16),child:FlutterMap(mapController:map,
               options:MapOptions(initialCenter:first,initialZoom:live==1 && markers.length==1?17:13,maxZoom:18),
               children:[
