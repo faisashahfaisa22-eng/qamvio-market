@@ -1,3 +1,4 @@
+import 'rider_connection.dart';
 import 'location_tracker.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'assigned_jobs.dart';
@@ -19,7 +20,7 @@ class RiderHome extends StatefulWidget {
   @override
   State<RiderHome> createState() => _RiderHomeState();
 }
-class _RiderHomeState extends State<RiderHome> {
+class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
   final db = Supabase.instance.client;
   final email = TextEditingController(), password = TextEditingController();
   List<dynamic> jobs = [];
@@ -35,26 +36,37 @@ class _RiderHomeState extends State<RiderHome> {
   Timer? polling;
   final dismissed = <String>{};
   String? error;
+  bool connectionLost = false;
+  int sessionVersion = 0;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     dispatch.addListener(() { if (mounted) setState(() {}); });
     tracker.addListener(() { if (mounted) setState(() {}); });
     sessionEvents = db.auth.onAuthStateChange.listen((event) {
       if (mounted && event.session == null) {
+        sessionVersion++;
         tracker.stop();
         dispatch.stop();
+        setState(() {
+          connectionLost = false;
+          error = null;
+          riderReady = needsApproval = isOnline = isBusyOnDelivery = false;
+          jobs = [];
+          offers = [];
+          dismissed.clear();
+        });
       }
     });
     if (db.auth.currentSession != null) refresh();
     polling = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (!mounted || db.auth.currentSession == null || !riderReady || needsApproval) return;
-      sendHeartbeat();
-      if (!busy) refresh();
+      poll();
     });
   }
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     polling?.cancel();
     sessionEvents?.cancel();
     dispatch.dispose();
@@ -64,22 +76,40 @@ class _RiderHomeState extends State<RiderHome> {
     super.dispose();
   }
 
-  Future<void> sendHeartbeat() async {
-    if (!riderReady || db.auth.currentSession == null) return;
-    try {
-      await db.rpc('qm_rider_heartbeat');
-    } catch (_) {
-      // A failed heartbeat is reflected as Offline by the Admin dashboard
-      // once the 90-second presence window expires.
-    }
+  void poll() {
+    if (mounted && shouldRefreshRider(
+      signedIn: db.auth.currentSession != null,
+      busy: busy,
+      awaitingApproval: needsApproval,
+    )) unawaited(refresh());
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) poll();
+  }
+
+  void showConnectionIssue() {
+    if (!mounted) return;
+    setState(() {
+      connectionLost = db.auth.currentSession != null;
+      error = connectionLost
+          ? 'اړیکه پرې شوه. معلومات ښايي زاړه وي. اپ په خپله بیا هڅه کوي.'
+          : 'اړیکه پرې شوه. انټرنېټ وګوره او بیا هڅه وکړه.';
+    });
+  }
+
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
     setState(() { busy = true; error = null; });
     try {
       await action();
+    } on RiderSessionChanged {
+      return;
     } on PostgrestException catch (e) {
-      if (mounted && e.message.toLowerCase().contains('not assigned to this rider')) {
+      if (isConnectionFailure(e)) {
+        showConnectionIssue();
+      } else if (mounted && e.message.toLowerCase().contains('not assigned to this rider')) {
         await tracker.stop();
         if (!mounted) return;
         setState(() {
@@ -90,40 +120,49 @@ class _RiderHomeState extends State<RiderHome> {
         setState(() => error = e.message);
       }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (isConnectionFailure(e)) {
+        showConnectionIssue();
+      } else if (mounted) {
+        setState(() => error = e is StateError ? e.message : 'عملیات بشپړ نه شول. معلومات تازه کړه او بیا هڅه وکړه.');
+      }
     } finally { if (mounted) setState(() => busy = false); }
   }
   Future<void> load() async {
     // An admin can read all order details. Check rider eligibility first.
     try {
-      final uid = db.auth.currentUser!.id;
+      final uid = db.auth.currentUser?.id;
+      if (uid == null) return;
+      final version = sessionVersion;
+      Future<T> read<T>(Future<T> Function() request) => riderRead<T>(request,
+        sessionCurrent: () => mounted && sessionVersion == version && db.auth.currentUser?.id == uid);
       // Refresh presence before loading offers so a returning online Rider
       // can re-establish a fresh heartbeat after reopening the app.
-      await db.rpc('qm_rider_heartbeat');
-      final presenceResult = await db.rpc('qm_rider_get_presence');
+      await read(() => db.rpc('qm_rider_heartbeat'));
+      final presenceResult = await read(() => db.rpc('qm_rider_get_presence'));
       final presence = Map<String, dynamic>.from(presenceResult as Map);
-      final available = await db.rpc('qm_rider_available_jobs');
-      final admin = await db.rpc('qm_is_admin');
+      final available = await read(() => db.rpc('qm_rider_available_jobs'));
+      final admin = await read(() => db.rpc('qm_is_admin'));
       if (admin is! bool) throw StateError('د حساب اجازه معلومه نه شوه.');
       final allowed = admin
           ? await assignedIds(uid, (status, offset) async {
-              final page = await db.rpc('qm_admin_list_deliveries', params: {
+              final page = await read(() => db.rpc('qm_admin_list_deliveries', params: {
                 'p_status': status, 'p_limit': 100, 'p_offset': offset,
-              }).select('delivery_id,rider_id');
+              }).select('delivery_id,rider_id'));
               return page;
             })
           : null;
       final List<dynamic> result;
       if (allowed == null) {
-        result = await db.rpc('qm_rider_order_details_v2') as List;
+        result = await read(() => db.rpc('qm_rider_order_details_v2')) as List;
       } else if (allowed.isEmpty) {
         result = [];
       } else {
-        result = await db.rpc('qm_rider_order_details_v2')
-            .inFilter('delivery_id', allowed.toList()) as List;
+        result = await read(() => db.rpc('qm_rider_order_details_v2')
+            .inFilter('delivery_id', allowed.toList())) as List;
       }
       if (!mounted || db.auth.currentUser?.id != uid) return;
       setState(() {
+        connectionLost = false;
         riderReady = true;
         needsApproval = false;
         isOnline = presence['is_available'] == true;
@@ -135,8 +174,10 @@ class _RiderHomeState extends State<RiderHome> {
       if (!jobs.any((j) => j['delivery_status'] == 'picked_up' &&
           j['delivery_id'] == tracker.deliveryId)) await tracker.stop();
     } on PostgrestException catch (e) {
+      if (isConnectionFailure(e)) rethrow;
       if (!mounted) return;
       setState(() {
+        connectionLost = false;
         riderReady = false;
         isOnline = false;
         isBusyOnDelivery = false;
@@ -307,7 +348,15 @@ class _RiderHomeState extends State<RiderHome> {
       if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await dispatch.stop(); await tracker.stop(); await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
     ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
       if (busy) const LinearProgressIndicator(),
-      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (connectionLost)
+        Card(child: ListTile(
+          leading: const Icon(Icons.wifi_off),
+          title: Text(busy ? 'اړیکه بیا کتل کېږي…' : error ?? 'معلومات تازه کړه.'),
+          subtitle: const Text('انټرنېټ وګوره. که VPN فعال وي، بله شبکه هم وازمویه.'),
+          trailing: IconButton(tooltip: 'بیا هڅه', onPressed: busy ? null : refresh,
+            icon: const Icon(Icons.refresh)),
+        ))
+      else if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       if (!signedIn) ...[
         const MarketBanner(logo: 'assets/qamvio_rider.webp', title: 'د ډرایور حساب', subtitle: 'خپل فرمایشونه او د سپارلو معلومات دلته وګوره.', icon: Icons.delivery_dining),
         const SizedBox(height: 24),
