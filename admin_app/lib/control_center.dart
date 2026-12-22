@@ -28,7 +28,13 @@ const sections = {
  'refunds':'بېرته ورکړې','zones':'سیمې او د رسولو بیه',
 };
 const metrics = {
- 'buyers_total':'مشتریان','shops_approved':'فعال دوکانونه','riders_total':'رایډران',
+ 'buyers_total':'مشتریان',
+ 'sellers_total':'ثبت شوي پلورونکي',
+ 'shops_total':'ټول دوکانونه',
+ 'shops_approved':'تایید شوي دوکانونه',
+ 'shops_pending':'د تایید په انتظار',
+ 'shops_suspended':'تعلیق شوي دوکانونه',
+ 'riders_total':'رایډران',
  'orders_total':'ټول فرمایشونه','orders_today':'ننني فرمایشونه',
  'orders_in_progress':'روان فرمایشونه','sales_today_afn':'نننی پلور (AFN)',
  'earned':'ټول کمېشن (AFN)','unsettled_cod_afn':'پاتې نغدې (AFN)',
@@ -67,7 +73,7 @@ class _HomeState extends State<ControlHome> {
             SizedBox(width:(MediaQuery.sizeOf(context).width-40)/2,
               child:Card(color:Theme.of(context).colorScheme.secondaryContainer,
                 child:Padding(padding:const EdgeInsets.all(10),child:Column(children:[
-                  Text('${snap.data[item.key]??"—"}',style:Theme.of(context).textTheme.titleLarge),
+                  Text('${item.key=="shops_total" ? ((snap.data['shops_approved']??0) as num) + ((snap.data['shops_pending']??0) as num) + ((snap.data['shops_suspended']??0) as num) : snap.data[item.key]??"—"}',style:Theme.of(context).textTheme.titleLarge),
                   Text(item.value,textAlign:TextAlign.center),
                 ])))),
         ]);
