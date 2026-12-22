@@ -212,11 +212,13 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
         secondary: const Icon(Icons.gps_fixed),
         title: const Text('د اډمین لپاره ژوندی GPS'),
         subtitle: Text(switch (state) {
-          TrackingState.active => 'اډمین ستا موقعیت ویني',
-          TrackingState.connecting => 'د GPS سیګنال ته انتظار دی',
+          TrackingState.active => 'موقعیت سرور ته ورسېد • ±${dispatch.accuracy?.ceil()} متره • ${TimeOfDay.fromDateTime(dispatch.lastSent!).format(context)}',
+          TrackingState.connecting => 'موقعیت لټول کېږي. دقیق موقعیت فعال وساته.',
           TrackingState.needsPermission => 'د موقعیت اجازه ورکړه',
           TrackingState.serviceDisabled => 'د موبایل GPS فعال کړه',
-          TrackingState.failed => 'موقعیت ونه لېږل شو',
+          TrackingState.failed => dispatch.noSignal
+              ? 'تازه موقعیت ترلاسه نه شو. پرانیستي ځای ته لاړ شه او د دقیق موقعیت اجازه وګوره. بیا هڅه روانه ده.'
+              : 'موقعیت سرور ته ونه رسېد. انټرنېټ وګوره. بیا هڅه روانه ده.',
           TrackingState.off => isOnline || isBusyOnDelivery ? 'شریکول اختیاري دي' : 'لومړی آنلاین شه',
         }),
         value: dispatch.deliveryId != null,
@@ -226,7 +228,7 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
       if ([TrackingState.needsPermission,TrackingState.serviceDisabled,TrackingState.failed].contains(state))
         Wrap(children: [
           TextButton(onPressed: dispatch.openSettings, child: const Text('تنظیمات')),
-          TextButton(onPressed: () => run(shareWithAdmin), child: const Text('بیا هڅه')),
+          TextButton(onPressed: busy ? null : () => run(() => dispatch.start(db.auth.currentUser!.id)), child: const Text('بیا هڅه')),
         ]),
     ]));
   }
