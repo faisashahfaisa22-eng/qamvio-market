@@ -42,6 +42,10 @@ BEGIN
        AND coalesce(item.with_check,'') !~* 'select auth\.uid\(\)' THEN
       RAISE EXCEPTION 'Policy % WITH CHECK does not cache auth.uid()', item.policyname;
     END IF;
+    IF item.policyname = 'seller_push_tokens_update_own'
+       AND coalesce(item.qual,'') !~* 'select auth\.uid\(\)' THEN
+      RAISE EXCEPTION 'Policy % USING does not cache auth.uid()', item.policyname;
+    END IF;
   END LOOP;
   IF (SELECT count(*) FROM pg_policies WHERE schemaname='public'
       AND tablename='seller_push_tokens'
