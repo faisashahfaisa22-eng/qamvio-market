@@ -2,6 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_admin/control_center.dart';
 
 void main(){
+  test('admin overview includes seller and shop lifecycle counts',(){
+    expect(metrics.keys,containsAll([
+      'sellers_total','shops_approved','shops_pending','shops_suspended'
+    ]));
+    expect(metrics['shops_pending'],'د تایید په انتظار');
+    expect(metrics['shops_suspended'],'تعلیق شوي دوکانونه');
+  });
+
   test('preserve exact rider coordinates and expire only the rider marker',(){
     final now=DateTime.utc(2026,1,1);
     final row=<String,dynamic>{'lat':34.12345,'lng':70.56789,'updated':now.toIso8601String(),'shop_lat':35,'shop_lng':71};
