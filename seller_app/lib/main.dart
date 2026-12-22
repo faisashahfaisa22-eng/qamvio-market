@@ -2967,6 +2967,32 @@ class SellerProfileScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('د QAMVIO په اړه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  SizedBox(height: 8),
+                  Text('د مرستې او اړیکې لپاره:'),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.email_outlined),
+                    title: Text('Email'),
+                    subtitle: SelectableText('faisalsafi273@gmail.com'),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.chat_outlined),
+                    title: Text('WhatsApp'),
+                    subtitle: SelectableText('+93 773 582 350'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => openQamvioPrivacyPolicy(context),
             icon: const Icon(Icons.privacy_tip_outlined),
