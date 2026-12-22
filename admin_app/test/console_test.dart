@@ -2,6 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_admin/control_center.dart';
 
 void main(){
+  test('center on first visible rider only after GPS arrives',(){
+    final rows=<RecordData>[{'status':'online','name':'Wait'}];
+    expect(firstFleetFix(rows,'all',''),isNull);
+    rows.add({'status':'online','name':'Sam','lat':34,'lng':70});
+    expect(firstFleetFix(rows,'all','')?.latitude,34);
+    expect(firstFleetFix(rows,'all','Wait'),isNull);
+  });
   test('availability and GPS are independent, filter and search use real fields',(){
     final row=<String,dynamic>{'id':'r','name':'Test Driver','status':'online','zone':'Test area'};
     expect(matchesRider(row,'online','driver'),isTrue);

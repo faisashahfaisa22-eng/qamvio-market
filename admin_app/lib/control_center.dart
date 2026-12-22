@@ -372,6 +372,9 @@ class FleetMap extends StatefulWidget {
   State<FleetMap> createState()=>_FleetState();
 }
 
+LatLng? firstFleetFix(Rows rows,String filter,String search)=>rows
+    .where((r)=>matchesRider(r,filter,search)).map((r)=>point(r)).whereType<LatLng>().firstOrNull;
+
 class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
   final map=MapController();
   late final Timer timer;
@@ -382,6 +385,22 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
   String filter='all',search='';
   String? selected;
   bool? showMap;
+  Timer? retryTiles;
+  int tileEpoch=0;
+  bool tileError=false;
+  void reloadTiles(){
+    retryTiles?.cancel();
+    setState((){tileEpoch++;tileError=false;});
+  }
+  void tileFailed(int epoch){
+    scheduleMicrotask((){
+      if(!mounted || epoch!=tileEpoch || tileError)return;
+      setState((){tileError=true;});
+      if(epoch==0)retryTiles=Timer(const Duration(seconds:4),(){
+        if(mounted && showMap!=false)reloadTiles();
+      });
+    });
+  }
   final list=ScrollController();
 
   @override
@@ -403,6 +422,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
   void dispose(){
     WidgetsBinding.instance.removeObserver(this);
     timer.cancel();
+    retryTiles?.cancel();
     list.dispose();
     map.dispose();
     super.dispose();
@@ -423,6 +443,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
         .where((r)=>widget.order==null || r['status']=='online').toList();
       if(widget.order!=null)data.sort((a,b)=>km(pickup,point(a)).compareTo(km(pickup,point(b))));
       if(!mounted)return;
+      final previous=firstFleetFix(rows??[],filter,search);
       setState((){
         rows=data;
         synced=DateTime.now();
@@ -432,6 +453,8 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
       if(selected!=null){
         final chosen=data.where((r)=>r['id']==selected).firstOrNull;
         if(chosen!=null)centerOn(point(chosen));
+      }else if(previous==null && showMap==true){
+        centerOn(firstFleetFix(data,filter,search));
       }
     }catch(_){if(mounted)setState((){rows=null;failed=true;});}
     finally{loading=false;}
@@ -545,6 +568,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
           Expanded(child:Text(gps==null?(online?'تازه موقعیت نه دی ترلاسه شوی':'آفلاین دی، موقعیت نه ښکاري'):
             'GPS • ${TimeOfDay.fromDateTime(DateTime.parse(r["updated"]).toLocal()).format(context)}')),
         ]),
+        if(gps!=null)SelectableText('${gps.latitude.toStringAsFixed(5)}, ${gps.longitude.toStringAsFixed(5)}',textDirection:TextDirection.ltr),
         if(eta.isNotEmpty)Text('$eta\nمستقیم واټن، اټکلی وخت په ۲۰ km/h'),
         Wrap(spacing:8,children:[
           if(phone.isNotEmpty)TextButton.icon(onPressed:()=>call(phone),icon:const Icon(Icons.call_outlined),label:Text(phone,textDirection:TextDirection.ltr)),
@@ -578,6 +602,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
     ];
     final first=ordered.map((r)=>point(r)).whereType<LatLng>().firstOrNull??
       markers.firstOrNull?.point??const LatLng(34.43,70.45);
+    final epoch=tileEpoch;
     final visible=showMap??markers.isNotEmpty;
     return Scaffold(appBar:AppBar(title:Text(widget.order==null?'ژوندۍ نقشه':'د سیمې وزګار رایډران'),
       actions:[
@@ -609,20 +634,25 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
             borderRadius:BorderRadius.circular(16),child:FlutterMap(mapController:map,
               options:MapOptions(initialCenter:first,initialZoom:13,maxZoom:18),
               children:[
-                TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                TileLayer(key:ValueKey(epoch),
+                  errorTileCallback:(tile,error,stack)=>tileFailed(epoch),
+                  evictErrorTileStrategy:EvictErrorTileStrategy.dispose,
+                  urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName:'com.qamvio.qamvio_admin',maxNativeZoom:18),
                 MarkerLayer(markers:markers),
                 Align(alignment:Alignment.bottomLeft,child:Material(color:Colors.white,
                   child:InkWell(onTap:()=>launchUrl(Uri.parse('https://www.openstreetmap.org/copyright')),
                     child:const Text(' © OpenStreetMap contributors ',style:TextStyle(fontSize:12,color:Colors.black))))),
               ]))),
+          if(visible)TextButton.icon(onPressed:reloadTiles,icon:const Icon(Icons.refresh),
+            label:Text(tileError?'نقشه بشپړه نه ده راښکته شوې، بیا هڅه وکړئ':'نقشه بیا پورته کړئ')),
           if(widget.order!=null && pickup==null)const Text('د دوکان ځای ثبت نه دی، واټن نه شي محاسبه کېدای.'),
           if(partial)const Text('د اړیکو معلومات ترلاسه نه شول. بیا یې تازه کړئ.'),
           if(live==0 && (filter=='gps'||data.any((r)=>r['status']!='offline')))
             Card(color:Theme.of(context).colorScheme.secondaryContainer,
               child:ListTile(onTap:gpsHelp,leading:const Icon(Icons.location_off_outlined),
                 title:const Text('تازه GPS نشته'),
-                subtitle:const Text('په Rider کې «د اډمین لپاره ژوندی GPS» فعال کړئ. د لارښود لپاره دلته کېکاږئ.'))),
+                subtitle:const Text('د رایډر تازه موقعیت نه دی رارسېدلی. په Rider کې د GPS سیګنال او د دقیق ځای اجازه وګورئ.'))),
           if(ordered.isEmpty)const Padding(padding:EdgeInsets.all(24),child:Center(child:Text('رایډر ونه موندل شو'))),
           const SizedBox(height:8),
           for(final r in ordered)riderCard(r,r==all.first && km(pickup,point(r)).isFinite),
