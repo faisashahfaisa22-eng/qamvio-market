@@ -372,6 +372,14 @@ class FleetMap extends StatefulWidget {
   State<FleetMap> createState()=>_FleetState();
 }
 
+RecordData freshFleetRow(RecordData row,DateTime now){
+  final updated=DateTime.tryParse('${row["updated"]}');
+  if(updated==null || now.difference(updated)>const Duration(seconds:25)){
+    return {...row,'lat':null,'lng':null};
+  }
+  return row;
+}
+
 LatLng? firstFleetFix(Rows rows,String filter,String search)=>rows
     .where((r)=>matchesRider(r,filter,search)).map((r)=>point(r)).whereType<LatLng>().firstOrNull;
 
@@ -408,7 +416,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     refresh();
-    timer=Timer.periodic(const Duration(seconds:12),(_){
+    timer=Timer.periodic(const Duration(seconds:8),(_){
       if(ModalRoute.of(context)?.isCurrent==true && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)refresh();
     });
   }
@@ -438,8 +446,10 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
         rpc('rider_presence').timeout(const Duration(seconds:6)).catchError((Object _) => null),
       ]);
       final details=results[1]?['riders'] as List?;
+      final received=DateTime.now();
       final data=enrichFleet((results[0] as List).cast<RecordData>(),
         details?.cast<RecordData>()??<RecordData>[])
+        .map((r)=>freshFleetRow(r,received))
         .where((r)=>widget.order==null || r['status']=='online').toList();
       if(widget.order!=null)data.sort((a,b)=>km(pickup,point(a)).compareTo(km(pickup,point(b))));
       if(!mounted)return;
@@ -463,7 +473,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
   void centerOn(LatLng? pos){
     if(pos==null)return;
     WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted && showMap==true && rows!=null)map.move(pos,15);
+      if(mounted && showMap==true && rows!=null)map.move(pos,17);
     });
   }
 
@@ -566,7 +576,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
           Icon(gps==null?Icons.gps_off:Icons.gps_fixed,size:18,color:gps==null?Colors.orange.shade800:Colors.green),
           const SizedBox(width:8),
           Expanded(child:Text(gps==null?(online?'تازه موقعیت نه دی ترلاسه شوی':'آفلاین دی، موقعیت نه ښکاري'):
-            'GPS • ${TimeOfDay.fromDateTime(DateTime.parse(r["updated"]).toLocal()).format(context)}')),
+            'GPS • ${DateTime.parse(r["updated"]).toLocal().toString().substring(11,19)}')),
         ]),
         if(gps!=null)SelectableText('${gps.latitude.toStringAsFixed(5)}, ${gps.longitude.toStringAsFixed(5)}',textDirection:TextDirection.ltr),
         if(eta.isNotEmpty)Text('$eta\nمستقیم واټن، اټکلی وخت په ۲۰ km/h'),
@@ -583,8 +593,12 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
       ])));
   }
   Marker pin(LatLng p,IconData icon,Color c,String title,{VoidCallback? tap})=>Marker(
-    point:p,width:38,height:38,child:Tooltip(message:title,child:GestureDetector(
-      onTap:tap,child:CircleAvatar(backgroundColor:c,child:Icon(icon,color:Colors.white,size:21)))));
+    point:p,width:44,height:84,child:Tooltip(message:title,child:GestureDetector(
+      onTap:tap,behavior:HitTestBehavior.opaque,child:Stack(alignment:Alignment.center,children:[
+        Positioned(top:0,child:CircleAvatar(radius:17,backgroundColor:c,child:Icon(icon,color:Colors.white,size:20))),
+        Container(width:14,height:14,decoration:BoxDecoration(shape:BoxShape.circle,
+          color:c,border:Border.all(color:Colors.white,width:2))),
+      ]))));
 
   @override
   Widget build(BuildContext context){
@@ -632,7 +646,7 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
           const SizedBox(height:10),
           if(visible)SizedBox(height:MediaQuery.sizeOf(context).height*.33,child:ClipRRect(
             borderRadius:BorderRadius.circular(16),child:FlutterMap(mapController:map,
-              options:MapOptions(initialCenter:first,initialZoom:13,maxZoom:18),
+              options:MapOptions(initialCenter:first,initialZoom:live==1 && markers.length==1?17:13,maxZoom:18),
               children:[
                 TileLayer(key:ValueKey(epoch),
                   errorTileCallback:(tile,error,stack)=>tileFailed(epoch),

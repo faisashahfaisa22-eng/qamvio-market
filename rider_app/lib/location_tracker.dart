@@ -6,21 +6,22 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum TrackingState { off, connecting, failed, active, needsPermission, serviceDisabled }
 
-bool usableDispatchFix(Position p, DateTime now) {
+bool usableDispatchFix(Position p, DateTime now, {DateTime? previous}) {
   final age = now.difference(p.timestamp);
   return !p.isMocked && p.accuracy.isFinite && p.accuracy > 0 &&
-      p.accuracy <= 150 && p.latitude.abs() <= 90 && p.longitude.abs() <= 180 &&
-      age >= const Duration(seconds: -5) && age <= const Duration(seconds: 30);
+      (previous == null || p.timestamp.isAfter(previous)) &&
+      p.accuracy <= 25 && p.latitude.abs() <= 90 && p.longitude.abs() <= 180 &&
+      age >= const Duration(seconds: -2) && age <= const Duration(seconds: 8);
 }
 
-/// Fall back to the Android system provider when fused location stalls.
+/// Prefer Android GPS and use fused location if GPS stalls.
 /// Every completion is gated so a cancelled session cannot upload a late fix.
 Future<Position?> acquireDispatchFix({
   required Future<Position> Function(bool native) request,
   required bool Function() current,
   Duration timeout = const Duration(seconds: 12),
 }) async {
-  for (final native in [false, true]) {
+  for (final native in [true, false]) {
     if (!current()) return null;
     try {
       final p = await request(native).timeout(timeout);
@@ -42,13 +43,14 @@ class RiderLocationTracker extends ChangeNotifier {
   StreamSubscription<Position>? _sub;
   Timer? _watchdog;
   DateTime? lastSent;
-  double? accuracy;
+  Position? confirmed;
+  double? get accuracy => confirmed?.accuracy;
   bool noSignal = false;
   void _cancelTimer() {
     _watchdog?.cancel();
     _watchdog = null;
     lastSent = null;
-    accuracy = null;
+    confirmed = null;
     noSignal = false;
   }
   String? _deliveryId;
@@ -85,9 +87,10 @@ class RiderLocationTracker extends ChangeNotifier {
       var sending = false;
       var last = DateTime.fromMillisecondsSinceEpoch(0);
       final settings = AndroidSettings(
-        accuracy: LocationAccuracy.high,
+        forceLocationManager: dispatch,
+        accuracy: dispatch ? LocationAccuracy.best : LocationAccuracy.high,
         distanceFilter: 0,
-        intervalDuration: const Duration(seconds: 12),
+        intervalDuration: Duration(seconds: dispatch ? 6 : 12),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'QAMVIO RIDER',
           notificationText: 'د موقعیت شریکول فعال دي. د بندولو لپاره اپ خلاص کړه.',
@@ -95,7 +98,7 @@ class RiderLocationTracker extends ChangeNotifier {
         ),
       );
       Future<void> publish(Position p) async {
-          if (dispatch && !usableDispatchFix(p, DateTime.now())) return;
+          if (dispatch && !usableDispatchFix(p, DateTime.now(), previous: confirmed?.timestamp)) return;
           final now = DateTime.now();
           if (token != _generation || sending || now.difference(last).inSeconds < 5 ||
               now.difference(p.timestamp).inSeconds > 60) return;
@@ -116,7 +119,7 @@ class RiderLocationTracker extends ChangeNotifier {
                 await stop();
               } else {
                 lastSent = DateTime.now();
-                accuracy = p.accuracy;
+                confirmed = p;
                 noSignal = false;
                 if (state == TrackingState.active) {
                   notifyListeners();
@@ -154,7 +157,7 @@ class RiderLocationTracker extends ChangeNotifier {
 
       bool current() => token == _generation && _db.auth.currentUser?.id == id;
       bool needsFix() => current() && !sending && (lastSent == null ||
-          DateTime.now().difference(lastSent!) >= const Duration(seconds: 20));
+          DateTime.now().difference(lastSent!) >= const Duration(seconds: 15));
       var acquiring = false;
       Future<void> recover() async {
         if (acquiring || !needsFix()) return;
@@ -175,7 +178,7 @@ class RiderLocationTracker extends ChangeNotifier {
             request: (native) => Geolocator.getCurrentPosition(
               locationSettings: AndroidSettings(
                 forceLocationManager: native,
-                accuracy: LocationAccuracy.high,
+                accuracy: LocationAccuracy.best,
                 timeLimit: const Duration(seconds: 11),
               ),
             ),
@@ -195,9 +198,9 @@ class RiderLocationTracker extends ChangeNotifier {
       }
 
       if (dispatch) {
-        _watchdog = Timer.periodic(const Duration(seconds: 12), (_) {
+        _watchdog = Timer.periodic(const Duration(seconds: 8), (_) {
           if (!current()) return;
-          if (lastSent != null && DateTime.now().difference(lastSent!).inSeconds >= 48 &&
+          if (lastSent != null && DateTime.now().difference(lastSent!).inSeconds >= 24 &&
               state == TrackingState.active) {
             noSignal = true;
             _set(TrackingState.failed);

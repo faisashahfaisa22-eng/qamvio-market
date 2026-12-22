@@ -10,18 +10,25 @@ Position fix({int age=0,double accuracy=8,bool mocked=false}) => Position(
   speed:0,speedAccuracy:0,isMocked:mocked);
 
 void main() {
-  test('stalled provider switches to native GPS', () async {
+  test('fresh accurate fix accepted once and cannot regress', () {
+    final p=fix(accuracy:25);
+    final now=DateTime.now();
+    expect(usableDispatchFix(p,now),isTrue);
+    expect(usableDispatchFix(p,now,previous:p.timestamp),isFalse);
+    expect(usableDispatchFix(fix(age:4),now,previous:p.timestamp),isFalse);
+  });
+  test('stalled native GPS switches to fused provider', () async {
     final calls=<bool>[];
     final result=await acquireDispatchFix(current:()=>true,timeout:const Duration(milliseconds:10),
       request:(native){
         calls.add(native);
-        return native ? Future.value(fix()) : Completer<Position>().future;
+        return !native ? Future.value(fix()) : Completer<Position>().future;
       });
-    expect(calls,[false,true]);
+    expect(calls,[true,false]);
     expect(result?.latitude,34.43);
   });
   test('reject stale, imprecise and mock fixes', () {
-    for(final p in [fix(age:61),fix(accuracy:500),fix(mocked:true)]){
+    for(final p in [fix(age:9),fix(accuracy:26),fix(mocked:true)]){
       expect(usableDispatchFix(p,DateTime.now()),isFalse);
     }
   });

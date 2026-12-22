@@ -2,6 +2,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_admin/control_center.dart';
 
 void main(){
+  test('preserve exact rider coordinates and expire only the rider marker',(){
+    final now=DateTime.utc(2026,1,1);
+    final row=<String,dynamic>{'lat':34.12345,'lng':70.56789,'updated':now.toIso8601String(),'shop_lat':35,'shop_lng':71};
+    final position=point(freshFleetRow(row,now))!;
+    expect(position.latitude,34.12345);
+    expect(position.longitude,70.56789);
+    final old=freshFleetRow(row,now.add(const Duration(seconds:26)));
+    expect(point(old),isNull);
+    expect(point(old,'shop_')?.latitude,35);
+  });
   test('center on first visible rider only after GPS arrives',(){
     final rows=<RecordData>[{'status':'online','name':'Wait'}];
     expect(firstFleetFix(rows,'all',''),isNull);
