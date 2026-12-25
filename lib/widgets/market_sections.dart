@@ -88,7 +88,9 @@ class _Tile extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           child: ColoredBox(color: theme.colorScheme.surfaceContainerHighest,
             child: url == null || url.isEmpty ? fallback : Image.network(url,
-              cacheWidth: 480, fit: BoxFit.contain,
+              cacheWidth: (MediaQuery.sizeOf(context).width *
+                  MediaQuery.devicePixelRatioOf(context) / 2).round().clamp(120, 480).toInt(),
+              fit: BoxFit.contain,
               frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
                   wasSynchronouslyLoaded || frame != null ? child : fallback,
               errorBuilder: (_, __, ___) => fallback)))),
