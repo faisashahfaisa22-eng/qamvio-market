@@ -88,7 +88,10 @@ class _Tile extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           child: ColoredBox(color: theme.colorScheme.surfaceContainerHighest,
             child: url == null || url.isEmpty ? fallback : Image.network(url,
-              cacheWidth: 480, fit: BoxFit.contain, errorBuilder: (_, __, ___) => fallback)))),
+              cacheWidth: 480, fit: BoxFit.contain,
+              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+                  wasSynchronouslyLoaded || frame != null ? child : fallback,
+              errorBuilder: (_, __, ___) => fallback)))),
         const SizedBox(height: 5),
         Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
         if (prices) Wrap(spacing: 8, children: [
