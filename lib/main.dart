@@ -979,6 +979,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       loading = true;
       failed = false;
+      if (!append) showingCached = false;
       // Keep the last successful page visible while a weak connection reloads.
       if (!append) { offset = 0; more = false; }
     });
@@ -993,6 +994,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final seen = rows.map((p) => p['id']).toSet();
         rows.addAll(page.where((p) => seen.add(p['id'])));
         loading = false;
+        showingCached = fromCache;
       });
     } catch (_) {
       if (mounted && generation == ticket) setState(() { loading = false; failed = true; });
