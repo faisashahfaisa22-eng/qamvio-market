@@ -942,7 +942,8 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       loading = true;
       failed = false;
-      if (!append) { rows = []; offset = 0; more = false; }
+      // Keep the last successful page visible while a weak connection reloads.
+      if (!append) { offset = 0; more = false; }
     });
     try {
       final data = await widget.fetchProducts(filters, offset);
@@ -950,6 +951,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         more = !onlySaved && data.length > CatalogQuery.pageSize;
         final page = more ? data.take(CatalogQuery.pageSize) : data;
+        if (!append) rows = [];
         offset += page.length;
         final seen = rows.map((p) => p['id']).toSet();
         rows.addAll(page.where((p) => seen.add(p['id'])));
