@@ -72,15 +72,20 @@ class SupabaseStartupErrorApp extends StatelessWidget {
           body: Center(
             child: Padding(
               padding: EdgeInsets.all(24),
-              child: Text(
-                'QAMVIO له سرور سره وصل نه شو. انټرنېټ وګوره او بیا هڅه وکړه.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: main,
-                icon: const Icon(Icons.refresh),
-                label: const Text('بیا هڅه وکړه'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'QAMVIO له سرور سره وصل نه شو. انټرنېټ وګوره او بیا هڅه وکړه.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: main,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('بیا هڅه وکړه'),
+                  ),
+                ],
               ),
             ),
           ),
