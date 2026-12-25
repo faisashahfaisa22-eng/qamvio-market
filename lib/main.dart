@@ -43,7 +43,25 @@ Future<void> main() async {
   }
 }
 
+
 final supabase = Supabase.instance.client;
+
+/// Retry only safe read requests on transient network/server failures.
+/// Never use this helper for payments, order claims, OTP or other writes.
+Future<T> retryMarketRead<T>(Future<T> Function() request, {int retries = 2}) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      return await request().timeout(const Duration(seconds: 12));
+    } catch (error) {
+      final retryable = error is TimeoutException ||
+          (error is PostgrestException &&
+              const {'408', '429', '500', '502', '503', '504',
+                'PGRST000', 'PGRST001', 'PGRST003'}.contains(error.code));
+      if (!retryable || attempt >= retries) rethrow;
+      await Future<void>.delayed(Duration(seconds: attempt + 1));
+    }
+  }
+}
 
 class SupabaseStartupErrorApp extends StatelessWidget {
   const SupabaseStartupErrorApp({super.key});
@@ -724,9 +742,10 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-Future<List<Product>> fetchCategories() async => await supabase.from('categories')
-    .select('id,name_en,name_ps,name_fa,name_ur,is_active')
-    .eq('is_active', true).order('name_en');
+Future<List<Product>> fetchCategories() => retryMarketRead(() async =>
+    await supabase.from('categories')
+      .select('id,name_en,name_ps,name_fa,name_ur,is_active')
+      .eq('is_active', true).order('name_en'));
 
 Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
     filters.page(offset, (ids, start, end) async {
@@ -751,7 +770,7 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
           ? q.order('updated_at', ascending: false)
           : q.order('price', ascending: filters.order == PriceOrder.low)
               .order('updated_at', ascending: false);
-      return await sorted.order('id').range(start, end);
+      return await retryMarketRead(() => sorted.order('id').range(start, end));
       }
       try {
         return await request(true);
@@ -762,12 +781,12 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
     });
 
 Future<List<Map<String, dynamic>>> loadZones() async {
-    final rows = await supabase
+    final rows = await retryMarketRead(() => supabase
         .from('delivery_zones')
         .select('id,name,province,district,base_fee,per_kg_fee,free_above,min_order')
         .eq('is_active', true)
         .order('province')
-        .order('district');
+        .order('district'));
     return List<Map<String, dynamic>>.from(rows);
   }
 
