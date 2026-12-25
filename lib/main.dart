@@ -9,6 +9,7 @@ import 'widgets/shop_panel.dart';
 import 'state/catalog.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -54,6 +55,8 @@ Future<T> retryMarketRead<T>(Future<T> Function() request, {int retries = 2}) as
       return await request().timeout(const Duration(seconds: 12));
     } catch (error) {
       final retryable = error is TimeoutException ||
+          error is SocketException || error is HttpException ||
+          error is HandshakeException ||
           (error is PostgrestException &&
               const {'408', '429', '500', '502', '503', '504',
                 'PGRST000', 'PGRST001', 'PGRST003'}.contains(error.code));
