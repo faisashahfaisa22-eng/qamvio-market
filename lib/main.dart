@@ -9,10 +9,12 @@ import 'widgets/shop_panel.dart';
 import 'state/catalog.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -881,7 +883,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final savedStore = SavedProducts(widget.account);
   Set<String> saved = {};
   bool savedReady = false, saving = false, onlySaved = false, available = false;
-  bool loading = false, more = false, failed = false;
+  bool loading = false, more = false, failed = false, showingCached = false;
   PriceOrder order = PriceOrder.recent;
   String? category;
   List<Product> rows = [];
@@ -937,6 +939,38 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<(List<Product>, bool)> loadPageWithCache(CatalogQuery filters, int pageOffset) async {
+    final savedIds = filters.saved?.toList()..sort();
+    final cacheIdentity = jsonEncode({
+      'search': filters.search.trim(),
+      'category': filters.category,
+      'available': filters.available,
+      'deals': filters.deals,
+      'order': filters.order.name,
+      'saved': savedIds,
+      'offset': pageOffset,
+    });
+    final cacheKey = 'market.catalog.page.v1.${base64Url.encode(utf8.encode(cacheIdentity))}';
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final fresh = await widget.fetchProducts(filters, pageOffset);
+      await prefs.setString(cacheKey, jsonEncode(fresh));
+      final keys = prefs.getKeys().where((key) => key.startsWith('market.catalog.page.v1.')).toList();
+      if (keys.length > 30) {
+        for (final oldKey in keys.take(keys.length - 30)) {
+          await prefs.remove(oldKey);
+        }
+      }
+      return (fresh, false);
+    } catch (_) {
+      final cached = prefs.getString(cacheKey);
+      if (cached == null) rethrow;
+      final decoded = jsonDecode(cached);
+      if (decoded is! List) rethrow;
+      return (decoded.map((item) => Map<String, dynamic>.from(item as Map)).toList(), true);
+    }
+  }
+
   Future<void> reload({bool append = false}) async {
     debounce?.cancel();
     final ticket = ++generation;
@@ -949,7 +983,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!append) { offset = 0; more = false; }
     });
     try {
-      final data = await widget.fetchProducts(filters, offset);
+      final (data, fromCache) = await loadPageWithCache(filters, offset);
       if (!mounted || generation != ticket) return;
       setState(() {
         more = !onlySaved && data.length > CatalogQuery.pageSize;
@@ -1030,6 +1064,20 @@ class _HomeScreenState extends State<HomeScreen> {
         controller: scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (showingCached)
+            SliverToBoxAdapter(child: Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Text(
+                'انټرنېټ کمزوری دی؛ خوندي شوي محصولات ښکاري. بیې او موجودي د فرمایش پر مهال بیا تاییدېږي.',
+                textAlign: TextAlign.center,
+              ),
+            )),
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SizedBox(height: 50, child: FutureBuilder<List<Product>>(
