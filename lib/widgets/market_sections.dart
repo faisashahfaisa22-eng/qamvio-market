@@ -91,6 +91,10 @@ class _Tile extends StatelessWidget {
             child: url == null || url.isEmpty ? fallback : CachedNetworkImage(imageUrl: url,
               memCacheWidth: (MediaQuery.sizeOf(context).width *
                   MediaQuery.devicePixelRatioOf(context) / 2).round().clamp(120, 480).toInt(),
+              maxWidthDiskCache: 480,
+              maxHeightDiskCache: 480,
+              fadeInDuration: Duration.zero,
+              fadeOutDuration: Duration.zero,
               fit: BoxFit.contain,
               placeholder: (_, __) => fallback,
               errorWidget: (_, __, ___) => fallback)))),
