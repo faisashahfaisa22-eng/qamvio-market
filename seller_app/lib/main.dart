@@ -629,7 +629,7 @@ class _SellerPasswordRecoveryScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('نوی پاسورډ جوړ کړه')),
+      appBar: AppBar(title: const Text('نوی پاسورډ جوړ کړه'), actions: const [QamvioAboutButton()]),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -772,7 +772,7 @@ class _SellerAccessGateState extends State<SellerAccessGate> {
         final access = snapshot.data!;
         if (access.isAdmin) {
           return Scaffold(
-            appBar: AppBar(title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp')),
+            appBar: AppBar(title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp'), actions: const [QamvioAboutButton()]),
             body: Center(child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -855,7 +855,7 @@ class _ShopApplicationScreenState extends State<ShopApplicationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('د خپل دوکان ثبتول')),
+      appBar: AppBar(title: const Text('د خپل دوکان ثبتول'), actions: const [QamvioAboutButton()]),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -1109,7 +1109,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp'),
-        actions: const [ChatInboxButton(seller: true), AppearanceButton()],
+        actions: const [ChatInboxButton(seller: true), QamvioAboutButton(), AppearanceButton()],
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -1314,7 +1314,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('د مشتریانو فرمایشونه')),
+      appBar: AppBar(title: const Text('د مشتریانو فرمایشونه'), actions: const [QamvioAboutButton()]),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: orders,
         builder: (context, snapshot) {
@@ -1646,7 +1646,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('زما محصولات')),
+      appBar: AppBar(title: const Text('زما محصولات'), actions: const [QamvioAboutButton()]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: addProduct,
         backgroundColor: Theme.of(context).colorScheme.primary,
@@ -2488,7 +2488,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Seller Wallet')),
+      appBar: AppBar(title: const Text('Seller Wallet'), actions: const [QamvioAboutButton()]),
       body: FutureBuilder<WalletSnapshot>(
         future: snapshot,
         builder: (context, state) {
@@ -2879,6 +2879,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
       appBar: AppBar(
         title: const Text('خبرتیاوې'),
         actions: [
+          const QamvioAboutButton(),
           TextButton(
             onPressed: markAllRead,
             child: const Text('ټولې لوستل شوې وټاکه'),
@@ -2949,7 +2950,7 @@ class SellerProfileScreen extends StatelessWidget {
     final user = supabase.auth.currentUser;
     final commission = (shop['commission_pct'] as num?)?.toString() ?? '0';
     return Scaffold(
-      appBar: AppBar(title: const Text('د پلورونکي حساب'), actions: const [AppearanceButton()]),
+      appBar: AppBar(title: const Text('د پلورونکي حساب'), actions: const [QamvioAboutButton(), AppearanceButton()]),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -2988,31 +2989,7 @@ class SellerProfileScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('د QAMVIO په اړه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  SizedBox(height: 8),
-                  Text('د مرستې او اړیکې لپاره:'),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.email_outlined),
-                    title: Text('Email'),
-                    subtitle: SelectableText('faisalsafi273@gmail.com'),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.chat_outlined),
-                    title: Text('WhatsApp'),
-                    subtitle: SelectableText('+93 773 582 350'),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          const QamvioFounderCard(),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => openQamvioPrivacyPolicy(context),

@@ -1,4 +1,4 @@
-import 'package:qamvio_ui/qamvio_ui.dart' show MarketTitle;
+import 'package:qamvio_ui/qamvio_ui.dart' show MarketTitle, QamvioAboutButton;
 import 'package:qamvio_pin/qamvio_pin.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -61,6 +61,7 @@ class _HomeState extends State<ControlHome> {
   @override
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const MarketTitle('ADMIN', logo: 'assets/qamvio_admin.webp'),actions:[
+      const QamvioAboutButton(),
       IconButton(onPressed:reload,icon:const Icon(Icons.refresh)),
       IconButton(onPressed:widget.logout,icon:const Icon(Icons.logout)),
     ]),

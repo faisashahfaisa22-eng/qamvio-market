@@ -1143,6 +1143,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const MarketTitle('MARKET', logo: 'assets/qamvio_market.webp'), actions: [
+      const QamvioAboutButton(),
       const ChatInboxButton(),
       const AppearanceButton(),
       IconButton(tooltip: 'خبرتیاوې', onPressed: () => Navigator.of(context).push(
@@ -2816,7 +2817,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final user = supabase.auth.currentUser;
     return Scaffold(
-      appBar: AppBar(title: const Text('زما حساب'), actions: const [AppearanceButton()]),
+      appBar: AppBar(title: const Text('زما حساب'), actions: const [QamvioAboutButton(), AppearanceButton()]),
       body: FutureBuilder<Map<String, dynamic>?>(
         future: profile,
         builder: (context, snap) {
@@ -2845,46 +2846,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               label: const Text('نوم بدل کړه'),
             ),
             const SizedBox(height: 20),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  children: [
-                    const CircleAvatar(
-                      radius: 52,
-                      backgroundImage: AssetImage('assets/qamvio_founder.webp'),
-                    ),
-                    const SizedBox(height: 12),
-                    Text('د QAMVIO جوړوونکی',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      )),
-                    const SizedBox(height: 4),
-                    Text('Founder & Developer',
-                      style: Theme.of(context).textTheme.bodySmall),
-                    const SizedBox(height: 8),
-                    const Text('د QAMVIO په اړه د مرستې او اړیکې لپاره:',
-                      textAlign: TextAlign.center),
-                    const SizedBox(height: 8),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.email_outlined),
-                      title: const Text('Email'),
-                      subtitle: const SelectableText('faisalsafi273@gmail.com'),
-                      onTap: () => launchUrl(Uri.parse('mailto:faisalsafi273@gmail.com')),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.chat_outlined, color: Colors.green),
-                      title: const Text('WhatsApp'),
-                      subtitle: const SelectableText('+93 773 582 350'),
-                      onTap: () => launchUrl(Uri.parse('https://wa.me/93773582350'),
-                        mode: LaunchMode.externalApplication),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            const QamvioFounderCard(),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () => Navigator.push(context,
