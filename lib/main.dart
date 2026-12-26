@@ -28,25 +28,10 @@ import 'state/order_tracking.dart';
 import 'widgets/buyer_delivery_otp_card.dart';
 import 'package:qamvio_core/password_policy.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Supabase.initialize(
-      url: AppConfig.supabaseUrl,
-      anonKey: AppConfig.supabasePublishableKey,
-      authOptions: FlutterAuthClientOptions(
-        localStorage: SecureAuthStorage(),
-      ),
-    );
-    runApp(ChangeNotifierProvider(
-      create: (_) => CartStore(),
-      child: const QamvioApp(),
-    ));
-  } catch (_) {
-    runApp(const SupabaseStartupErrorApp());
-  }
+  runApp(const SupabaseStartupErrorApp());
 }
-
 
 final supabase = Supabase.instance.client;
 
@@ -69,36 +54,66 @@ Future<T> retryMarketRead<T>(Future<T> Function() request, {int retries = 2}) as
   }
 }
 
-class SupabaseStartupErrorApp extends StatelessWidget {
+class SupabaseStartupErrorApp extends StatefulWidget {
   const SupabaseStartupErrorApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'QAMVIO له سرور سره وصل نه شو. انټرنېټ وګوره او بیا هڅه وکړه.',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: main,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('بیا هڅه وکړه'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
+  State<SupabaseStartupErrorApp> createState() => _SupabaseStartupErrorAppState();
 }
 
+class _SupabaseStartupErrorAppState extends State<SupabaseStartupErrorApp> {
+  bool busy = true;
+  bool ready = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) initialize();
+    });
+  }
+
+  Future<void> initialize() async {
+    if (!mounted || ready) return;
+    setState(() => busy = true);
+    try {
+      await Supabase.initialize(
+        url: AppConfig.supabaseUrl,
+        anonKey: AppConfig.supabasePublishableKey,
+        authOptions: FlutterAuthClientOptions(localStorage: SecureAuthStorage()),
+      );
+      if (mounted) setState(() { ready = true; busy = false; });
+    } catch (_) {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (ready) {
+      return ChangeNotifierProvider(
+        create: (_) => CartStore(),
+        child: const QamvioApp(),
+      );
+    }
+    return MaterialApp(home: Scaffold(body: SafeArea(child: Center(
+      child: Padding(padding: const EdgeInsets.all(24), child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('QAMVIO MARKET', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          if (busy) ...[
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            const Text('بازار پرانیستل کېږي...', textAlign: TextAlign.center),
+          ] else ...[
+            const Text('له سرور سره اړیکه نشته. انټرنېټ وګوره.', textAlign: TextAlign.center),
+            FilledButton.icon(onPressed: initialize, icon: const Icon(Icons.refresh), label: const Text('بیا هڅه وکړه')),
+          ],
+        ],
+      )),
+    ))));
+  }
+}
 
 class QamvioApp extends StatelessWidget {
   const QamvioApp({super.key});
