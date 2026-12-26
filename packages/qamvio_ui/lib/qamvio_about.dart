@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const String qamvioFounderName = 'Shah Faisal Safi';
 const String qamvioFounderEmail = 'faisalsafi273@gmail.com';
 const String qamvioFounderWhatsApp = '+93 773 582 350';
 const String _qamvioFounderWhatsAppUrl = 'https://wa.me/93773582350';
@@ -35,7 +34,7 @@ class QamvioFounderCard extends StatelessWidget {
                   width: 104,
                   height: 104,
                   fit: BoxFit.cover,
-                  semanticLabel: 'QAMVIO Founder - $qamvioFounderName',
+                  semanticLabel: 'QAMVIO Founder',
                 ),
               ),
             ),
@@ -45,14 +44,6 @@ class QamvioFounderCard extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              qamvioFounderName,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 3),
