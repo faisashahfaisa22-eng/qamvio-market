@@ -100,8 +100,8 @@ class QamvioAboutButton extends StatelessWidget {
       );
 }
 
-Future<void> showQamvioAboutDialog(BuildContext context) {
-  return showDialog<void>(
+void showQamvioAboutDialog(BuildContext context) {
+  showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: const Text('About QAMVIO'),
