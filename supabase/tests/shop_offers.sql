@@ -16,6 +16,8 @@ DECLARE
   addr uuid := gen_random_uuid();
   code text;
   result text;
+  friend uuid := gen_random_uuid();
+  invite uuid;
 BEGIN
   INSERT INTO auth.users(id) VALUES (buyer),(rider),(admin_user),(seller);
   INSERT INTO public.user_roles(user_id,role)
@@ -29,7 +31,26 @@ BEGIN
     VALUES(addr,buyer,'CI',zone::text,'Test street',zone);
   INSERT INTO public.products(id,shop_id,name,stock_qty,price)
     VALUES(prod,shop,'Test offer',5,100);
+  INSERT INTO auth.users(id) VALUES(friend);
   SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claim.sub',friend::text,true);
+  invite := (public.qm_buyer_rewards()->>'code')::uuid;
+  BEGIN
+    PERFORM public.qm_buyer_rewards(invite);
+    RAISE EXCEPTION 'Self invitation accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Invite not eligible' THEN RAISE; END IF;
+  END;
+  PERFORM set_config('request.jwt.claim.sub',buyer::text,true);
+  IF public.qm_buyer_rewards(invite)->>'eligible' IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'Invite not linked';
+  END IF;
+  BEGIN
+    PERFORM public.qm_buyer_rewards(invite);
+    RAISE EXCEPTION 'Repeat invitation accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Invite not eligible' THEN RAISE; END IF;
+  END;
   PERFORM set_config('request.jwt.claim.sub',seller::text,true);
   BEGIN
     UPDATE public.products SET regular_price=500,price=75 WHERE id=prod;
@@ -62,7 +83,22 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',seller::text,true);
   UPDATE public.products SET price=100, regular_price=null WHERE id=prod;
   IF NOT FOUND THEN RAISE EXCEPTION 'Restore failed'; END IF;
+  UPDATE public.products SET regular_price=100,price=80,offer_ends_at=now()+interval '1 hour'
+    WHERE id=prod;
   RESET ROLE;
+  ALTER TABLE public.products DISABLE TRIGGER timed_offer;
+  UPDATE public.products SET offer_ends_at=now()-interval '1 second' WHERE id=prod;
+  ALTER TABLE public.products ENABLE TRIGGER timed_offer;
+  BEGIN
+    INSERT INTO public.order_items(order_id,product_id,product_name,unit,unit_price,qty,line_total)
+      VALUES(ord,prod,'expired','piece',80,1,80);
+    RAISE EXCEPTION 'Expired sale accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Price changed' THEN RAISE; END IF;
+  END;
+  PERFORM qamvio_private.restore_expired_prices();
+  IF NOT EXISTS (SELECT FROM public.products WHERE id=prod AND price=100 AND regular_price IS NULL
+      AND offer_ends_at IS NULL) THEN RAISE EXCEPTION 'Sale did not expire'; END IF;
 END;
 $test$;
 SELECT extensions.pass('Discount, price validation, review eligibility and restoration');

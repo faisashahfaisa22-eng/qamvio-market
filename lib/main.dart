@@ -1,17 +1,23 @@
 import 'checkout_gps.dart';
+import 'widgets/image_search.dart';
 import 'package:qamvio_chat/qamvio_chat.dart';
 import 'widgets/delivery_tracking_screen.dart';
 import 'widgets/market_sections.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, PlatformException;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, MethodChannel, PlatformException;
 import 'widgets/photo_viewer.dart';
 import 'widgets/shop_panel.dart';
 import 'state/catalog.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -24,46 +30,96 @@ import 'state/order_tracking.dart';
 import 'widgets/buyer_delivery_otp_card.dart';
 import 'package:qamvio_core/password_policy.dart';
 
-Future<void> main() async {
+part 'widgets/refund_dialog.dart';
+part 'widgets/nearby.dart';
+part 'widgets/rewards.dart';
+
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Supabase.initialize(
-      url: AppConfig.supabaseUrl,
-      anonKey: AppConfig.supabasePublishableKey,
-      authOptions: FlutterAuthClientOptions(
-        localStorage: SecureAuthStorage(),
-      ),
-    );
-    runApp(ChangeNotifierProvider(
-      create: (_) => CartStore(),
-      child: const QamvioApp(),
-    ));
-  } catch (_) {
-    runApp(const SupabaseStartupErrorApp());
-  }
+  runApp(const SupabaseStartupErrorApp());
 }
 
 final supabase = Supabase.instance.client;
 
-class SupabaseStartupErrorApp extends StatelessWidget {
+/// Retry only safe read requests on transient network/server failures.
+/// Never use this helper for payments, order claims, OTP or other writes.
+Future<T> retryMarketRead<T>(Future<T> Function() request, {int retries = 2}) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      return await request().timeout(const Duration(seconds: 12));
+    } catch (error) {
+      final retryable = error is TimeoutException ||
+          error is SocketException || error is HttpException ||
+          error is HandshakeException ||
+          (error is PostgrestException &&
+              const {'408', '429', '500', '502', '503', '504',
+                'PGRST000', 'PGRST001', 'PGRST003'}.contains(error.code));
+      if (!retryable || attempt >= retries) rethrow;
+      await Future<void>.delayed(Duration(seconds: attempt + 1));
+    }
+  }
+}
+
+class SupabaseStartupErrorApp extends StatefulWidget {
   const SupabaseStartupErrorApp({super.key});
 
   @override
-  Widget build(BuildContext context) => const MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'QAMVIO له سرور سره وصل نه شو. انټرنېټ وګوره او اپلیکیشن بیا خلاص کړه.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-        ),
-      );
+  State<SupabaseStartupErrorApp> createState() => _SupabaseStartupErrorAppState();
 }
 
+class _SupabaseStartupErrorAppState extends State<SupabaseStartupErrorApp> {
+  bool busy = false;
+  bool ready = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) initialize();
+    });
+  }
+
+  Future<void> initialize() async {
+    if (!mounted || ready || busy) return;
+    setState(() => busy = true);
+    try {
+      await Supabase.initialize(
+        url: AppConfig.supabaseUrl,
+        anonKey: AppConfig.supabasePublishableKey,
+        authOptions: FlutterAuthClientOptions(localStorage: SecureAuthStorage()),
+      );
+      if (mounted) setState(() { ready = true; busy = false; });
+    } catch (_) {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (ready) {
+      return ChangeNotifierProvider(
+        create: (_) => CartStore(),
+        child: const QamvioApp(),
+      );
+    }
+    return MaterialApp(home: Scaffold(body: SafeArea(child: Center(
+      child: Padding(padding: const EdgeInsets.all(24), child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('QAMVIO MARKET', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          if (busy) ...[
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            const Text('بازار پرانیستل کېږي...', textAlign: TextAlign.center),
+          ] else ...[
+            const Text('له سرور سره اړیکه نشته. انټرنېټ وګوره.', textAlign: TextAlign.center),
+            FilledButton.icon(onPressed: initialize, icon: const Icon(Icons.refresh), label: const Text('بیا هڅه وکړه')),
+          ],
+        ],
+      )),
+    ))));
+  }
+}
 
 class QamvioApp extends StatelessWidget {
   const QamvioApp({super.key});
@@ -84,12 +140,14 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   StreamSubscription<AuthState>? _authSubscription;
+  String? _lastAccount;
   bool _passwordRecoveryActive = false;
   bool _authStreamUnavailable = false;
 
   @override
   void initState() {
     super.initState();
+    _lastAccount = supabase.auth.currentUser?.id;
     _listenToAuthChanges();
   }
 
@@ -98,7 +156,16 @@ class _AuthGateState extends State<AuthGate> {
     _authSubscription = supabase.auth.onAuthStateChange.listen(
       (state) {
         if (!mounted) return;
-        if (state.event == AuthChangeEvent.signedOut) context.read<CartStore>().clear();
+        final previous = _lastAccount;
+        _lastAccount = state.session?.user.id;
+        if (state.event == AuthChangeEvent.signedOut ||
+            (previous != null && _lastAccount != null && previous != _lastAccount)) {
+          context.read<CartStore>().clear();
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          if (previous != null) {
+            unawaited(clearCatalogPages(previous).catchError((_) {}));
+          }
+        }
         setState(() {
           _authStreamUnavailable = false;
           if (state.event == AuthChangeEvent.passwordRecovery) {
@@ -718,15 +785,16 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-Future<List<Product>> fetchCategories() async => await supabase.from('categories')
-    .select('id,name_en,name_ps,name_fa,name_ur,is_active')
-    .eq('is_active', true).order('name_en');
+Future<List<Product>> fetchCategories() => retryMarketRead(() async =>
+    await supabase.from('categories')
+      .select('id,name_en,name_ps,name_fa,name_ur,is_active')
+      .eq('is_active', true).order('name_en'));
 
 Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
     filters.page(offset, (ids, start, end) async {
-      Future<List<Product>> request(bool offers) async {
+      Future<List<Product>> request(bool offers, {bool timed = false}) async {
       var q = supabase.from('products')
-        .select('id,shop_id,category_id,name,description,unit,price,${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
+        .select('id,shop_id,category_id,name,description,unit,price,${timed ? 'offer_ends_at,' : ''}${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
         .eq('is_listed', true).isFilter('deleted_at', null);
       if (filters.category != null) q = q.eq('category_id', filters.category!);
       if (filters.available || filters.deals) q = q.gte('stock_qty', 1);
@@ -745,23 +813,28 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
           ? q.order('updated_at', ascending: false)
           : q.order('price', ascending: filters.order == PriceOrder.low)
               .order('updated_at', ascending: false);
-      return await sorted.order('id').range(start, end);
+      return await retryMarketRead(() => sorted.order('id').range(start, end));
       }
       try {
-        return await request(true);
+        return await request(true, timed: true);
       } on PostgrestException catch (e) {
         if (e.code != '42703' && e.code != 'PGRST204') rethrow;
-        return request(false);
+        try {
+          return await request(true);
+        } on PostgrestException catch (fallback) {
+          if (fallback.code != '42703' && fallback.code != 'PGRST204') rethrow;
+          return request(false);
+        }
       }
     });
 
 Future<List<Map<String, dynamic>>> loadZones() async {
-    final rows = await supabase
+    final rows = await retryMarketRead(() => supabase
         .from('delivery_zones')
         .select('id,name,province,district,base_fee,per_kg_fee,free_above,min_order')
         .eq('is_active', true)
         .order('province')
-        .order('district');
+        .order('district'));
     return List<Map<String, dynamic>>.from(rows);
   }
 
@@ -769,6 +842,77 @@ class _HomeScreenState extends State<HomeScreen> {
   late final history = SearchHistory(widget.account);
   bool deals = false;
   bool browseAll = false;
+  bool lite = false;
+  bool preferenceReady = false;
+  String get liteKey => 'market.lite.v1.${widget.account}';
+
+  Future<void> restoreLite() async {
+    var enabled = false;
+    try {
+      enabled = (await SharedPreferences.getInstance()).getBool(liteKey) ?? false;
+    } catch (_) {
+      // The market remains usable if device preferences are unavailable.
+    }
+    if (!mounted) return;
+    setState(() {
+      lite = enabled;
+      preferenceReady = true;
+      if (!lite) highlights = loadOffers();
+    });
+  }
+
+  Future<void> changeLite(bool enabled) async {
+    setState(() {
+      lite = enabled;
+      if (!lite) highlights = loadOffers();
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted && lite == enabled && !await prefs.setBool(liteKey, enabled)) {
+        throw StateError('Storage unavailable');
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('دا ټاکنه یوازې د دې ناستې لپاره ده.')));
+    }
+  }
+
+  bool identifying = false;
+
+  Future<void> imageSearch() async {
+    if (identifying) return;
+    setState(() => identifying = true);
+    try {
+      await searchSuggestion(await searchByPhoto(context));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('انځور ونه لوستل شو. بل انځور غوره کړئ.')));
+    } finally {
+      if (mounted) setState(() => identifying = false);
+    }
+  }
+
+  Future<void> searchSuggestion(String? phrase) async {
+      if (!mounted || phrase == null || phrase.trim().isEmpty) return;
+      final value = phrase.trim();
+      search.value = TextEditingValue(text: value,
+        selection: TextSelection.collapsed(offset: value.length));
+      category = null;
+      onlySaved = available = deals = false;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      await reload();
+  }
+
+  Future<void> voiceSearch(String language) async {
+    try {
+      final phrase = await const MethodChannel('qamvio/checkout')
+          .invokeMethod<String>('voiceSearch', language);
+      await searchSuggestion(phrase);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('غږیز لټون ممکن نه شو. نوم په لیکلو ولټوئ.')));
+    }
+  }
   late Future<List<Product>> highlights;
 
   Future<List<Product>> loadOffers() async {
@@ -829,6 +973,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted || term == null) return;
       if (term.isEmpty) {
         await history.clear();
+        await clearCatalogPages(widget.account);
         return;
       }
       search.text = term;
@@ -848,18 +993,21 @@ class _HomeScreenState extends State<HomeScreen> {
   late final savedStore = SavedProducts(widget.account);
   Set<String> saved = {};
   bool savedReady = false, saving = false, onlySaved = false, available = false;
-  bool loading = false, more = false, failed = false;
+  bool loading = false, more = false, failed = false, showingCached = false;
   PriceOrder order = PriceOrder.recent;
   String? category;
   List<Product> rows = [];
   int generation = 0, offset = 0;
   Timer? debounce;
+  Timer? reconnect;
+  String? displayedQuery;
 
   @override
   void initState() {
     super.initState();
     categories = widget.fetchCategories();
-    highlights = loadOffers();
+    highlights = Future.value(<Product>[]);
+    restoreLite();
     restore();
     reload();
   }
@@ -867,6 +1015,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     debounce?.cancel();
+    reconnect?.cancel();
     scroll.dispose();
     search.dispose();
     super.dispose();
@@ -904,29 +1053,80 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<(List<Product>, bool)> loadPageWithCache(CatalogQuery filters, int pageOffset) async {
+    final savedIds = filters.saved?.toList();
+    savedIds?.sort();
+    final cacheIdentity = jsonEncode({
+      'search': filters.search.trim(),
+      'category': filters.category,
+      'available': filters.available,
+      'deals': filters.deals,
+      'order': filters.order.name,
+      'saved': savedIds,
+      'offset': pageOffset,
+    });
+    final cacheKey = 'market.catalog.page.v1.${widget.account}.${base64Url.encode(utf8.encode(cacheIdentity))}';
+    try {
+      final fresh = await widget.fetchProducts(filters, pageOffset);
+      try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return (fresh, false);
+      await prefs.setString(cacheKey, jsonEncode(fresh));
+      final keys = prefs.getKeys().where((key) => key.startsWith('market.catalog.page.v1.')).toList();
+      if (keys.length > 30) {
+        for (final oldKey in keys.where((key) => key != cacheKey).take(keys.length - 30)) {
+          await prefs.remove(oldKey);
+        }
+      }
+      } catch (_) {
+        // Local storage failure must not discard a successful network response.
+      }
+      return (fresh, false);
+    } catch (_) {
+      final prefs = await SharedPreferences.getInstance();
+      final cached = prefs.getString(cacheKey);
+      if (cached == null) rethrow;
+      final decoded = jsonDecode(cached);
+      if (decoded is! List) rethrow;
+      return (decoded.map((item) => Map<String, dynamic>.from(item as Map)).toList(), true);
+    }
+  }
+
   Future<void> reload({bool append = false}) async {
     debounce?.cancel();
+    reconnect?.cancel();
     final ticket = ++generation;
     final filters = CatalogQuery(search: search.text, category: category, deals: deals,
       available: available, order: order, saved: onlySaved ? saved : null);
+    final ids = filters.saved?.toList();
+    ids?.sort();
+    final queryKey = jsonEncode([filters.search.trim(), filters.category, filters.deals, filters.available, filters.order.name, ids]);
+    if (displayedQuery != queryKey) append = false;
     setState(() {
       loading = true;
       failed = false;
-      if (!append) { rows = []; offset = 0; more = false; }
+      if (displayedQuery != queryKey) { rows = []; showingCached = false; }
+      if (!append) { offset = 0; more = false; }
     });
     try {
-      final data = await widget.fetchProducts(filters, offset);
+      final (data, fromCache) = await loadPageWithCache(filters, offset);
       if (!mounted || generation != ticket) return;
       setState(() {
-        more = !onlySaved && data.length > CatalogQuery.pageSize;
+        more = !fromCache && !onlySaved && data.length > CatalogQuery.pageSize;
         final page = more ? data.take(CatalogQuery.pageSize) : data;
+        if (!append) rows = [];
         offset += page.length;
         final seen = rows.map((p) => p['id']).toSet();
         rows.addAll(page.where((p) => seen.add(p['id'])));
         loading = false;
+        displayedQuery = queryKey;
+        showingCached = fromCache || (append && showingCached);
       });
     } catch (_) {
-      if (mounted && generation == ticket) setState(() { loading = false; failed = true; });
+      if (mounted && generation == ticket) setState(() { loading = false; failed = true; showingCached = rows.isNotEmpty; });
+    }
+    if (mounted && generation == ticket && (failed || showingCached)) {
+      reconnect = Timer(const Duration(seconds: 30), () { if (mounted && !loading) reload(); });
     }
   }
 
@@ -943,6 +1143,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const MarketTitle('MARKET', logo: 'assets/qamvio_market.webp'), actions: [
+      const QamvioAboutButton(),
       const ChatInboxButton(),
       const AppearanceButton(),
       IconButton(tooltip: 'خبرتیاوې', onPressed: () => Navigator.of(context).push(
@@ -988,13 +1189,27 @@ class _HomeScreenState extends State<HomeScreen> {
     body: RefreshIndicator(
       onRefresh: () async {
         categories = widget.fetchCategories();
-        highlights = loadOffers();
+        if (preferenceReady && !lite) highlights = loadOffers();
         await reload();
       },
       child: CustomScrollView(
         controller: scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (showingCached)
+            SliverToBoxAdapter(child: Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Text(
+                'انټرنېټ کمزوری دی؛ خوندي شوي محصولات ښکاري. د پېرلو لپاره انټرنېټ ته بیا وصل شئ.',
+                textAlign: TextAlign.center,
+              ),
+            )),
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SizedBox(height: 50, child: FutureBuilder<List<Product>>(
@@ -1019,6 +1234,24 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               )),
               Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                ActionChip(label: const Text('نږدې دوکانونه'),
+                  avatar: const Icon(Icons.near_me_outlined, size: 18),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => _Nearby(lite || !preferenceReady)))),
+                FilterChip(avatar: const Icon(Icons.data_saver_on, size: 18),
+                  label: const Text('کم مصرف'), selected: lite,
+                  onSelected: preferenceReady ? changeLite : null),
+                IconButton(tooltip: 'په انځور لټون',
+                  onPressed: identifying ? null : imageSearch,
+                  icon: identifying ? const SizedBox.square(dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.image_search)),
+                PopupMenuButton<String>(
+                  tooltip: 'غږیز لټون', icon: const Icon(Icons.mic_outlined),
+                  onSelected: voiceSearch,
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'ps-AF', child: Text('پښتو')),
+                    PopupMenuItem(value: 'fa-AF', child: Text('دری')),
+                  ]),
                 FilterChip(label: const Text('یوازې موجود'), selected: available,
                   onSelected: (v) { available = v; reload(); }),
                 FilterChip(avatar: const Icon(Icons.favorite_outline, size: 18),
@@ -1035,7 +1268,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     reload();
                   }),
               ]),
-              if (search.text.isEmpty && category == null && !available && !deals &&
+              if (preferenceReady && !lite && !showingCached && !failed && search.text.isEmpty && category == null && !available && !deals &&
                   !onlySaved && order == PriceOrder.recent && rows.isNotEmpty)
                 if (browseAll)
                   TextButton(onPressed: () => setState(() => browseAll = false),
@@ -1078,13 +1311,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisSpacing: 8, mainAxisSpacing: 6),
               itemBuilder: (_, i) {
                 final id = rows[i]['id'].toString();
-                return ProductCard(key: ValueKey(id), product: rows[i], onOpen: remember,
+                return ProductCard(key: ValueKey(id), product: rows[i], onOpen: remember, readOnly: showingCached, hideImage: lite || !preferenceReady || showingCached,
                   saved: saved.contains(id), onSave: savedReady ? () => toggle(id) : null);
               })),
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20),
             child: Center(child: loading ? const CircularProgressIndicator()
               : failed || more ? OutlinedButton(
-                onPressed: () => reload(append: rows.isNotEmpty),
+                onPressed: () => reload(append: !failed && rows.isNotEmpty),
                 child: Text(failed ? 'بیا هڅه وکړه' : 'نور محصولات وګوره'))
               : rows.isNotEmpty ? const SizedBox.shrink() : Column(children: [
                 Text(deals && category == null && search.text.isEmpty ? 'اوس مهال تخفیف لرونکي توکي نشته.' : onlySaved && saved.isEmpty ? 'د خوښې توکو د ساتلو لپاره پر زړه ټچ وکړه.'
@@ -1118,7 +1351,9 @@ void addWithFeedback(BuildContext context, Map<String, dynamic> product) {
 }
 
 class ProductCard extends StatelessWidget {
-  const ProductCard({super.key, required this.product, this.saved = false, this.onSave, this.onOpen});
+  const ProductCard({super.key, required this.product, this.saved = false, this.onSave, this.onOpen, this.readOnly = false, this.hideImage = false});
+  final bool hideImage;
+  final bool readOnly;
   final VoidCallback? onOpen;
   final bool saved;
   final VoidCallback? onSave;
@@ -1141,15 +1376,18 @@ class ProductCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: openDetails,
+        onTap: readOnly ? null : openDetails,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(child: Stack(fit: StackFit.expand, children: [
             ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerLow,
-            child: image == null
+            child: hideImage || image == null
               ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
-              : Image.network(image, fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined))),
+              : CachedNetworkImage(imageUrl: image, fit: BoxFit.cover,
+                  memCacheWidth: 480, maxWidthDiskCache: 480,
+                  fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
+                  placeholder: (_, __) => const Icon(Icons.image_outlined),
+                  errorWidget: (_, __, ___) => const Icon(Icons.image_not_supported_outlined))),
             if (onSave != null)
               PositionedDirectional(top: 4, end: 4, child: IconButton.filledTonal(
                 tooltip: saved ? 'له خوښو لرې کړه' : 'خوښو ته زیات کړه',
@@ -1182,7 +1420,7 @@ class ProductCard extends StatelessWidget {
                   style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900)))),
               IconButton.filled(
                 tooltip: stock <= 0 ? 'خلاص شوی' : 'ټوکرۍ ته زیات کړه',
-                onPressed: stock <= 0 ? null : () {
+                onPressed: stock <= 0 || readOnly ? null : () {
                   addWithFeedback(context, product);
                 },
                 icon: Icon(stock <= 0 ? Icons.remove_shopping_cart_outlined : Icons.add_rounded)),
@@ -1190,7 +1428,7 @@ class ProductCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             child: TextButton(
-              onPressed: openDetails,
+              onPressed: readOnly ? null : openDetails,
               style: TextButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                 foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
@@ -1426,6 +1664,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (product['offer_ends_at'] != null)
+                    Text('د تخفیف پای  ${DateTime.tryParse(product['offer_ends_at'].toString())?.toLocal().toString().split('.').first ?? ''}'),
                   if (product['regular_price'] != null)
                     Text("${product['regular_price']} AFN", textDirection: TextDirection.ltr,
                       style: const TextStyle(decoration: TextDecoration.lineThrough)),
@@ -1756,7 +1996,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = e is PostgrestException && e.message == 'Price changed'
-        ? 'بیه بدله شوې ده. فرمایش ثبت نه شو. لېست تازه او توکي بیا ټوکرۍ ته زیات کړه.' : e.toString());
+        ? 'بیه بدله شوې ده. فرمایش ثبت نه شو. لېست تازه او توکي بیا ټوکرۍ ته زیات کړه.' : 'ثبت ونه تایید شو. له بیا هڅې مخکې خپل فرمایشونه وګورئ.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1780,7 +2020,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         future: zonesFuture,
         builder: (context, state) {
           if (state.hasError) {
-            return Center(child: Text('Delivery zones لوډ نه شول: ${state.error}'));
+            return Center(child: Text('Delivery zones لوډ نه شول. بیا هڅه وکړئ.'));
           }
           if (!state.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -1991,7 +2231,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
+          'id,order_no,status,payment_status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
         )
         .eq('buyer_id', user.id)
         .order('placed_at', ascending: false)
@@ -2109,10 +2349,10 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
           const SnackBar(content: Text('فرمایش لغوه شو او Stock بېرته خلاص شو.')),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فرمایش لغوه نه شو: $e')),
+          SnackBar(content: Text('فرمایش لغوه نه شو. بیا هڅه وکړئ.')),
         );
       }
     }
@@ -2129,7 +2369,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
         future: orders,
         builder: (context, state) {
           if (state.hasError) {
-            return Center(child: Text('فرمایشونه لوډ نه شول: ${state.error}'));
+            return Center(child: Text('فرمایشونه لوډ نه شول. بیا هڅه وکړئ.'));
           }
           if (!state.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -2206,6 +2446,20 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                     ),
                     childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     children: [
+                      if ((status == 'delivered' && order['payment_status'] == 'paid') ||
+                          status == 'refunded')
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.receipt_long_outlined),
+                          label: const Text('شکایت او د پیسو بېرته غوښتنه'),
+                          onPressed: () async {
+                            final ok = await showDialog<bool>(context: context,
+                              barrierDismissible: false, builder: (_) => _RefundDialog(order));
+                            if (!context.mounted || ok == null) return;
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(ok ? 'غوښتنه ثبت شوه.' :
+                                'ثبت ونه تایید شو. له بیا لېږلو مخکې د غوښتنې حالت وګورئ.')));
+                            await refreshOrders();
+                          }),
                       if (status == 'delivered')
                         OutlinedButton.icon(
                           onPressed: reviewed.contains(order['id']) ? null : () => review(order['id'].toString()),
@@ -2384,10 +2638,10 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
           .eq('id', item['id'].toString())
           .eq('user_id', supabase.auth.currentUser!.id);
       if (mounted) unawaited(refreshNotifications());
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خبرتیا لوستل شوې نه شوه: $e')),
+          SnackBar(content: Text('خبرتیا لوستل شوې نه شوه. بیا هڅه وکړئ.')),
         );
       }
     }
@@ -2401,10 +2655,10 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
           .eq('user_id', supabase.auth.currentUser!.id)
           .eq('is_read', false);
       if (mounted) unawaited(refreshNotifications());
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خبرتیاوې تازه نه شوې: $e')),
+          SnackBar(content: Text('خبرتیاوې تازه نه شوې. بیا هڅه وکړئ.')),
         );
       }
     }
@@ -2426,7 +2680,7 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
         future: notifications,
         builder: (context, state) {
           if (state.hasError) {
-            return Center(child: Text('خبرتیاوې لوډ نه شوې: ${state.error}'));
+            return Center(child: Text('خبرتیاوې لوډ نه شوې. بیا هڅه وکړئ.'));
           }
           if (!state.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -2550,10 +2804,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SnackBar(content: Text('نوم په بریالیتوب ثبت شو.')),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('نوم ثبت نه شو: $e')),
+          SnackBar(content: Text('نوم ثبت نه شو. بیا هڅه وکړئ.')),
         );
       }
     }
@@ -2563,7 +2817,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final user = supabase.auth.currentUser;
     return Scaffold(
-      appBar: AppBar(title: const Text('زما حساب'), actions: const [AppearanceButton()]),
+      appBar: AppBar(title: const Text('زما حساب'), actions: const [QamvioAboutButton(), AppearanceButton()]),
       body: FutureBuilder<Map<String, dynamic>?>(
         future: profile,
         builder: (context, snap) {
@@ -2571,7 +2825,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
-            return Center(child: Text('حساب لوډ نه شو: ${snap.error}'));
+            return Center(child: Text('حساب لوډ نه شو. بیا هڅه وکړئ.'));
           }
           final data = snap.data;
           final name = data?['full_name']?.toString() ?? '';
@@ -2592,32 +2846,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               label: const Text('نوم بدل کړه'),
             ),
             const SizedBox(height: 20),
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('د QAMVIO په اړه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                    SizedBox(height: 8),
-                    Text('د مرستې او اړیکې لپاره:'),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.email_outlined),
-                      title: Text('Email'),
-                      subtitle: SelectableText('faisalsafi273@gmail.com'),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.chat_outlined),
-                      title: Text('WhatsApp'),
-                      subtitle: SelectableText('+93 773 582 350'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            const QamvioFounderCard(),
             const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const _Rewards())),
+              icon: const Icon(Icons.card_giftcard),
+              label: const Text('امتیازونه او بلنې'),
+            ),
             OutlinedButton.icon(
               onPressed: () => openQamvioPrivacyPolicy(context),
               icon: const Icon(Icons.privacy_tip_outlined),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_market/main.dart' show HomeScreen;
 import 'package:qamvio_market/state/catalog.dart';
@@ -6,6 +7,42 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('lite mode skips offers and voice selection runs a search', (tester) async {
+    SharedPreferences.setMockInitialValues({'market.lite.v1.one': true});
+    final calls = <CatalogQuery>[];
+    const channel = MethodChannel('qamvio/checkout');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'voiceSearch');
+      expect(call.arguments, 'ps-AF');
+      return '  مڼه  ';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(account: 'one',
+      fetchCategories: () async => [],
+      fetchProducts: (filter, offset) async { calls.add(filter); return []; },
+    )));
+    await tester.pumpAndSettle();
+    expect(calls.single.deals, isFalse);
+    await tester.tap(find.byTooltip('غږیز لټون'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('پښتو').last);
+    await tester.pumpAndSettle();
+    expect(calls.last.search, 'مڼه');
+    expect(calls.length, 2);
+  });
+
+  test('erase private catalog queries only for the selected account', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('market.catalog.page.v1.one.query', '[]');
+    await prefs.setString('market.catalog.page.v1.one2.query', '[]');
+    await prefs.setBool('market.lite.v1.one', true);
+    await clearCatalogPages('one');
+    expect(prefs.containsKey('market.catalog.page.v1.one.query'), isFalse);
+    expect(prefs.containsKey('market.catalog.page.v1.one2.query'), isTrue);
+    expect(prefs.getBool('market.lite.v1.one'), isTrue);
+  });
 
   test('search history is scoped, bounded, deduplicated and erasable', () async {
     final history = SearchHistory('first');

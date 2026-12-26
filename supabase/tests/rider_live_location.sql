@@ -2,7 +2,7 @@
 -- Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT extensions.plan(10);
+SELECT extensions.plan(11);
 
 SELECT extensions.ok(to_regclass('qamvio_private.rider_live_location') IS NOT NULL,
   'rider_live_location table exists');
@@ -66,6 +66,11 @@ SELECT extensions.ok(EXISTS (
     AND t.tgname = 'deliveries_rider_live_location_cleanup'
     AND NOT t.tgisinternal
 ), 'cleanup trigger exists on public.deliveries');
+
+SELECT extensions.ok(
+  NOT has_function_privilege('anon', 'public.qm_buyer_get_delivery_otp(uuid)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.qm_rider_claim_job(uuid)', 'EXECUTE'),
+  'anonymous users cannot request delivery OTP or claim rider jobs');
 
 SELECT * FROM extensions.finish();
 ROLLBACK;

@@ -36,3 +36,28 @@ class WalletSnapshot {
   final List<Map<String, dynamic>> payouts;
   final List<Map<String, dynamic>> transactions;
 }
+
+class LedgerSummary {
+  const LedgerSummary(this.incoming, this.outgoing, this.count);
+
+  factory LedgerSummary.fromRows(Iterable<Map<String, dynamic>> rows) {
+    num incoming = 0, outgoing = 0;
+    int count = 0;
+    for (final row in rows) {
+      final amount = row['amount'];
+      if (amount is! num || !amount.isFinite) continue;
+      if (amount < 0) {
+        outgoing -= amount;
+      } else {
+        incoming += amount;
+      }
+      count++;
+    }
+    return LedgerSummary(incoming, outgoing, count);
+  }
+
+  final num incoming;
+  final num outgoing;
+  final int count;
+  num get net => incoming - outgoing;
+}

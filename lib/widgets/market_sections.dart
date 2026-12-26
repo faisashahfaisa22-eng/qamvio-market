@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../state/catalog.dart';
 
 class MarketSections extends StatelessWidget {
@@ -87,8 +88,16 @@ class _Tile extends StatelessWidget {
         AspectRatio(aspectRatio: 1, child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: ColoredBox(color: theme.colorScheme.surfaceContainerHighest,
-            child: url == null || url.isEmpty ? fallback : Image.network(url,
-              cacheWidth: 480, fit: BoxFit.contain, errorBuilder: (_, __, ___) => fallback)))),
+            child: url == null || url.isEmpty ? fallback : CachedNetworkImage(imageUrl: url,
+              memCacheWidth: (MediaQuery.sizeOf(context).width *
+                  MediaQuery.devicePixelRatioOf(context) / 2).round().clamp(120, 480).toInt(),
+              maxWidthDiskCache: 480,
+              maxHeightDiskCache: 480,
+              fadeInDuration: Duration.zero,
+              fadeOutDuration: Duration.zero,
+              fit: BoxFit.contain,
+              placeholder: (_, __) => fallback,
+              errorWidget: (_, __, ___) => fallback)))),
         const SizedBox(height: 5),
         Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
         if (prices) Wrap(spacing: 8, children: [

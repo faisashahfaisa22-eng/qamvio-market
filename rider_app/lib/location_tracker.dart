@@ -6,12 +6,20 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum TrackingState { off, connecting, failed, active, needsPermission, serviceDisabled }
 
+bool usableDeliveryFix(Position p, DateTime now, {DateTime? previous}) {
+  return _validFix(p, now, previous, 50, const Duration(seconds: 25));
+}
+
 bool usableDispatchFix(Position p, DateTime now, {DateTime? previous}) {
+  return _validFix(p, now, previous, 25, const Duration(seconds: 8));
+}
+
+bool _validFix(Position p, DateTime now, DateTime? previous, double maxAccuracy, Duration maxAge) {
   final age = now.difference(p.timestamp);
   return !p.isMocked && p.accuracy.isFinite && p.accuracy > 0 &&
       (previous == null || p.timestamp.isAfter(previous)) &&
-      p.accuracy <= 25 && p.latitude.abs() <= 90 && p.longitude.abs() <= 180 &&
-      age >= const Duration(seconds: -2) && age <= const Duration(seconds: 8);
+      p.accuracy <= maxAccuracy && p.latitude.abs() <= 90 && p.longitude.abs() <= 180 &&
+      age >= const Duration(seconds: -2) && age <= maxAge;
 }
 
 /// Prefer Android GPS and use fused location if GPS stalls.
@@ -85,6 +93,7 @@ class RiderLocationTracker extends ChangeNotifier {
         return;
       }
       var sending = false;
+      DateTime? deliveryTimestamp;
       var last = DateTime.fromMillisecondsSinceEpoch(0);
       final settings = AndroidSettings(
         forceLocationManager: dispatch,
@@ -100,8 +109,11 @@ class RiderLocationTracker extends ChangeNotifier {
       Future<void> publish(Position p) async {
           if (dispatch && !usableDispatchFix(p, DateTime.now(), previous: confirmed?.timestamp)) return;
           final now = DateTime.now();
-          if (token != _generation || sending || now.difference(last).inSeconds < 5 ||
-              now.difference(p.timestamp).inSeconds > 60) return;
+          if (token != _generation || sending || now.difference(last).inSeconds < 5) return;
+          if (!dispatch && !usableDeliveryFix(p, now, previous: deliveryTimestamp)) {
+            if (now.difference(last).inSeconds >= 25) _set(TrackingState.failed);
+            return;
+          }
           sending = true;
           noSignal = false;
           last = now;
@@ -131,9 +143,11 @@ class RiderLocationTracker extends ChangeNotifier {
             }
             final result = await _db.rpc('qm_rider_report_location', params: {
               'p_delivery_id': id, 'p_lat': p.latitude, 'p_lng': p.longitude,
-              'p_accuracy_m': p.accuracy, 'p_speed_mps': p.speed, 'p_heading_deg': p.heading,
+              'p_accuracy_m': p.accuracy, 'p_speed_mps': p.speed.isFinite ? p.speed : null,
+              'p_heading_deg': p.heading.isFinite ? p.heading : null,
             }).timeout(const Duration(seconds: 10));
             if (token != _generation) return;
+            if (result == 'ok') deliveryTimestamp = p.timestamp;
             if (result == 'not_active') {
               await stop();
             } else {

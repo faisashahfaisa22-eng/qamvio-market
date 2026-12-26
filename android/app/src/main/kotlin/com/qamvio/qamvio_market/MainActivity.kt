@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -24,6 +25,20 @@ class MainActivity : FlutterActivity() {
     private val gps by lazy { requireNotNull(getSystemService(LocationManager::class.java)) }
     private val handler = Handler(Looper.getMainLooper())
     private var pending: MethodChannel.Result? = null
+    private var speech: MethodChannel.Result? = null
+
+    @Deprecated("Legacy result callback for FlutterActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != 7813) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val callback = speech ?: return
+        speech = null
+        val matches = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+        callback.success(if (resultCode == RESULT_OK) matches?.firstOrNull() else null)
+    }
+
     private var waitingPermission = false
     private val timeout = Runnable { finishFix("timeout") }
     private val listener = object : LocationListener {
@@ -52,6 +67,24 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qamvio/checkout")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "voiceSearch" -> {
+                        val tag = call.arguments as? String
+                        if (speech != null || (tag != "ps-AF" && tag != "fa-AF")) {
+                            result.error("unavailable", "Voice search unavailable", null)
+                            return@setMethodCallHandler
+                        }
+                        speech = result
+                        runCatching {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
+                                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                            startActivityForResult(intent, 7813)
+                        }.onFailure {
+                            speech = null
+                            result.error("unavailable", "Speech recognition unavailable", null)
+                        }
+                    }
                     "vpn" -> result.success(runCatching {
                         val cm = requireNotNull(getSystemService(ConnectivityManager::class.java))
                         cm.getNetworkCapabilities(cm.activeNetwork)
@@ -129,6 +162,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         finishFix("cancelled")
+        speech?.success(null)
+        speech = null
         super.onDestroy()
     }
 }

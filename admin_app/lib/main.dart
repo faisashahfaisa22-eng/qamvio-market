@@ -140,7 +140,7 @@ class _AdminLoginState extends State<AdminLogin> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const MarketTitle('ADMIN', logo: 'assets/qamvio_admin.webp'), actions: const [AppearanceButton()]),
+    appBar: AppBar(title: const MarketTitle('ADMIN', logo: 'assets/qamvio_admin.webp'), actions: const [QamvioAboutButton(), AppearanceButton()]),
     body: Center(child: SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440),
@@ -345,6 +345,7 @@ class _AdminShopApprovalScreenState extends State<AdminShopApprovalScreen> {
       appBar: AppBar(
         title: const MarketTitle('ADMIN', logo: 'assets/qamvio_admin.webp'),
         actions: [
+          const QamvioAboutButton(),
           const AppearanceButton(),
           IconButton(
             tooltip: 'بیا تازه کړه',

@@ -14,6 +14,7 @@ DECLARE
   delivery uuid := gen_random_uuid();
   code text;
   result text;
+  request_id uuid;
 BEGIN
   INSERT INTO auth.users(id) VALUES (buyer),(rider),(admin_user),(seller);
   INSERT INTO public.user_roles(user_id,role)
@@ -116,6 +117,19 @@ BEGIN
     RAISE EXCEPTION 'Replay accepted';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM <> 'Only active picked-up deliveries can be completed' THEN RAISE; END IF;
+  END;
+  PERFORM set_config('request.jwt.claim.sub',buyer::text,true);
+  IF (public.qm_buyer_rewards()->>'orders')::int <> 1 THEN
+    RAISE EXCEPTION 'Delivered order did not earn a point';
+  END IF;
+  request_id := public.qm_buyer_request_refund(ord,300,'Damaged item');
+  IF NOT EXISTS (SELECT FROM public.refunds WHERE id=request_id AND status='requested')
+    THEN RAISE EXCEPTION 'Missing refund request'; END IF;
+  BEGIN
+    PERFORM public.qm_buyer_request_refund(ord,201,'Too much');
+    RAISE EXCEPTION 'Refund cap failed';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Refund exceeds the remaining refundable merchandise amount' THEN RAISE; END IF;
   END;
   RESET ROLE;
   IF EXISTS (SELECT 1 FROM qamvio_private.rider_live_location WHERE delivery_id=delivery)

@@ -10,6 +10,16 @@ Position fix({int age=0,double accuracy=8,bool mocked=false}) => Position(
   speed:0,speedAccuracy:0,isMocked:mocked);
 
 void main() {
+  test('delivery fixes reject mock, future, stale and repeated readings', () {
+    final current = fix(accuracy: 50);
+    final now = current.timestamp;
+    expect(usableDeliveryFix(current, now), isTrue);
+    expect(usableDeliveryFix(current, now, previous: now), isFalse);
+    expect(usableDeliveryFix(current, now.subtract(const Duration(seconds: 3))), isFalse);
+    expect(usableDeliveryFix(current, now.add(const Duration(seconds: 26))), isFalse);
+    expect(usableDeliveryFix(fix(mocked: true), now), isFalse);
+    expect(usableDeliveryFix(fix(accuracy: 51), now), isFalse);
+  });
   test('fresh accurate fix accepted once and cannot regress', () {
     final p=fix(accuracy:25);
     final now=DateTime.now();

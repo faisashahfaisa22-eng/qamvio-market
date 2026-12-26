@@ -13,7 +13,6 @@ import 'package:qamvio_core/auth_error_message.dart';
 import 'core/secure_auth_storage.dart';
 import 'package:qamvio_core/password_policy.dart';
 import 'features/wallet/wallet_snapshot.dart';
-import 'features/market_directory.dart';
 import 'core/order_workflow.dart';
 import 'core/seller_push_notifications.dart';
 
@@ -629,7 +628,7 @@ class _SellerPasswordRecoveryScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('نوی پاسورډ جوړ کړه')),
+      appBar: AppBar(title: const Text('نوی پاسورډ جوړ کړه'), actions: const [QamvioAboutButton()]),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -772,7 +771,7 @@ class _SellerAccessGateState extends State<SellerAccessGate> {
         final access = snapshot.data!;
         if (access.isAdmin) {
           return Scaffold(
-            appBar: AppBar(title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp')),
+            appBar: AppBar(title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp'), actions: const [QamvioAboutButton()]),
             body: Center(child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -855,7 +854,7 @@ class _ShopApplicationScreenState extends State<ShopApplicationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('د خپل دوکان ثبتول')),
+      appBar: AppBar(title: const Text('د خپل دوکان ثبتول'), actions: const [QamvioAboutButton()]),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -1109,7 +1108,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp'),
-        actions: const [ChatInboxButton(seller: true), AppearanceButton()],
+        actions: const [ChatInboxButton(seller: true), QamvioAboutButton(), AppearanceButton()],
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -1175,8 +1174,6 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
               },
             ),
             const SizedBox(height: 18),
-            const SellerMarketDirectoryPreview(),
-            const SizedBox(height: 12),
             const Text('یادونه',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
             const SizedBox(height: 8),
@@ -1314,7 +1311,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('د مشتریانو فرمایشونه')),
+      appBar: AppBar(title: const Text('د مشتریانو فرمایشونه'), actions: const [QamvioAboutButton()]),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: orders,
         builder: (context, snapshot) {
@@ -1521,7 +1518,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
     if (saved == true && mounted) unawaited(refreshProducts());
   }
 
-  Future<void> offer(Map<String, dynamic> product) async {
+  Future<void> offer(Map<String, dynamic> product, {bool timed = false}) async {
     final old = product['price'] as int;
     final regular = product['regular_price'] as int?;
     final selected = await showDialog<int>(
@@ -1531,6 +1528,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
     if (selected == null || !mounted) return;
     try {
       final changed = await supabase.from('products').update({
+        if (timed) 'offer_ends_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
         'regular_price': regular == null ? old : null,
         'price': selected,
       }).eq('id', product['id'].toString()).eq('shop_id', widget.shop['id'].toString())
@@ -1645,7 +1643,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('زما محصولات')),
+      appBar: AppBar(title: const Text('زما محصولات'), actions: const [QamvioAboutButton()]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: addProduct,
         backgroundColor: Theme.of(context).colorScheme.primary,
@@ -1696,10 +1694,15 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                       onSelected: (action) {
                         if (action == 'edit') editProduct(product);
                         if (action == 'offer') offer(product);
+                        if (action == 'flash') offer(product, timed: true);
                         if (action == 'stock') addStock(product);
                         if (action == 'delete') deleteProduct(product);
                       },
                       itemBuilder: (_) => [
+                        if (product.containsKey('regular_price') && product['regular_price'] == null &&
+                            (product['price'] as int) > 0)
+                          const PopupMenuItem(value: 'flash', child: ListTile(dense: true,
+                            leading: Icon(Icons.timer_outlined), title: Text('۲۴ ساعته تخفیف'))),
                         if (product.containsKey('regular_price') && (product['price'] as int) > 0)
                           PopupMenuItem(value: 'offer', child: ListTile(dense: true,
                             leading: const Icon(Icons.local_offer_outlined),
@@ -1781,8 +1784,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
     final remaining = 6 - existingImages.length - additionalImages.length;
     if (remaining <= 0) return;
     final picked = await ImagePicker().pickMultiImage(
-      imageQuality: 85,
-      maxWidth: 1600,
+      imageQuality: 75,
+      maxWidth: 1200,
+      maxHeight: 1200,
     );
     if (picked.isNotEmpty && mounted) {
       setState(() => additionalImages.addAll(picked.take(remaining)));
@@ -2089,8 +2093,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
 
   Future<void> chooseImages() async {
     final picked = await ImagePicker().pickMultiImage(
-      imageQuality: 85,
-      maxWidth: 1600,
+      imageQuality: 75,
+      maxWidth: 1200,
+      maxHeight: 1200,
     );
     if (picked.isNotEmpty && mounted) {
       setState(() => images = picked.take(6).toList());
@@ -2482,7 +2487,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Seller Wallet')),
+      appBar: AppBar(title: const Text('Seller Wallet'), actions: const [QamvioAboutButton()]),
       body: FutureBuilder<WalletSnapshot>(
         future: snapshot,
         builder: (context, state) {
@@ -2490,7 +2495,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
             return Center(
                 child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text('Wallet لوډ نه شو: ${state.error}'),
+              child: Text('والټ خلاص نه شو. بیا هڅه وکړئ.'),
             ));
           }
           if (!state.hasData) {
@@ -2581,6 +2586,21 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                         ),
                       )),
                 const SizedBox(height: 22),
+                if (data.transactions.isNotEmpty)
+                  Builder(builder: (context) {
+                    final totals = LedgerSummary.fromRows(data.transactions);
+                    return Card(child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('د وروستیو ${totals.count} معاملو راپور',
+                          style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        Text('والټ ته راغلې پیسې  ${totals.incoming} AFN'),
+                        Text('له والټ څخه وتلې پیسې  ${totals.outgoing} AFN'),
+                        Text('خالص بدلون  ${totals.net} AFN'),
+                      ]),
+                    ));
+                  }),
                 const Text('Wallet Transactions',
                     style:
                         TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
@@ -2594,7 +2614,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                   )
                 else
                   ...data.transactions.map((t) {
-                    final amount = (t['amount'] as num?)?.toInt() ?? 0;
+                    final amount = (t['amount'] as num?) ?? 0;
                     final positive = amount >= 0;
                     return Card(
                       child: ListTile(
@@ -2858,6 +2878,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
       appBar: AppBar(
         title: const Text('خبرتیاوې'),
         actions: [
+          const QamvioAboutButton(),
           TextButton(
             onPressed: markAllRead,
             child: const Text('ټولې لوستل شوې وټاکه'),
@@ -2928,7 +2949,7 @@ class SellerProfileScreen extends StatelessWidget {
     final user = supabase.auth.currentUser;
     final commission = (shop['commission_pct'] as num?)?.toString() ?? '0';
     return Scaffold(
-      appBar: AppBar(title: const Text('د پلورونکي حساب'), actions: const [AppearanceButton()]),
+      appBar: AppBar(title: const Text('د پلورونکي حساب'), actions: const [QamvioAboutButton(), AppearanceButton()]),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -2967,31 +2988,7 @@ class SellerProfileScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('د QAMVIO په اړه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  SizedBox(height: 8),
-                  Text('د مرستې او اړیکې لپاره:'),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.email_outlined),
-                    title: Text('Email'),
-                    subtitle: SelectableText('faisalsafi273@gmail.com'),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.chat_outlined),
-                    title: Text('WhatsApp'),
-                    subtitle: SelectableText('+93 773 582 350'),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          const QamvioFounderCard(),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => openQamvioPrivacyPolicy(context),

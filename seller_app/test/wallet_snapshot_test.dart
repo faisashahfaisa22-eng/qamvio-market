@@ -2,6 +2,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_seller/features/wallet/wallet_snapshot.dart';
 
 void main() {
+  test('ledger separates credits, debits and missing amounts', () {
+    final totals = LedgerSummary.fromRows([
+      {'amount': 250.5}, {'amount': -300}, {'amount': null}, {'amount': 0},
+    ]);
+    expect(totals.incoming, 250.5);
+    expect(totals.outgoing, 300);
+    expect(totals.net, -49.5);
+    expect(totals.count, 3);
+    expect(LedgerSummary.fromRows([]).net, 0);
+  });
   group('WalletSnapshot.fromRows', () {
     test('reserves only requested payouts and calculates available balance', () {
       final snapshot = WalletSnapshot.fromRows(
