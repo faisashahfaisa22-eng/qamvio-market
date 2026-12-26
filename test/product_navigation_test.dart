@@ -5,6 +5,27 @@ import 'package:qamvio_market/main.dart';
 import 'package:qamvio_market/state/cart_store.dart';
 
 void main() {
+  testWidgets('offline product cannot open details or add to cart', (tester) async {
+    final cart = CartStore();
+    addTearDown(cart.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: cart,
+      child: MaterialApp(home: Scaffold(body: Center(child: SizedBox(
+        width: 165, height: 332,
+        child: ProductCard(readOnly: true, product: {
+          'id': 'offline', 'name': 'Cached watch', 'shop_id': 'shop',
+          'price': 3000, 'stock_qty': 3, 'product_images': [],
+        }),
+      )))),
+    ));
+    await tester.tap(find.text('Cached watch'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductDetailsScreen), findsNothing);
+    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add_rounded)).onPressed, isNull);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'تفصیل وګوره')).onPressed, isNull);
+    expect(cart.count, 0);
+  });
+
   for (final stock in [0, 3]) {
     testWidgets('Product opens from image, name and details with stock $stock',
         (tester) async {
