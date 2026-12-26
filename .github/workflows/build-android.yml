@@ -3,7 +3,6 @@ name: Build QAMVIO Android APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
     paths:
       - 'PLAY_STORE_RELEASE.md'
       - 'supabase/config.toml'
