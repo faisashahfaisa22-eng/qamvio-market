@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -889,6 +890,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Product> rows = [];
   int generation = 0, offset = 0;
   Timer? debounce;
+  Timer? reconnect;
+  String? displayedQuery;
 
   @override
   void initState() {
@@ -902,6 +905,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     debounce?.cancel();
+    reconnect?.cancel();
     scroll.dispose();
     search.dispose();
     super.dispose();
@@ -974,14 +978,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> reload({bool append = false}) async {
     debounce?.cancel();
+    reconnect?.cancel();
     final ticket = ++generation;
     final filters = CatalogQuery(search: search.text, category: category, deals: deals,
       available: available, order: order, saved: onlySaved ? saved : null);
+    final ids = filters.saved?.toList();
+    ids?.sort();
+    final queryKey = jsonEncode([filters.search.trim(), filters.category, filters.deals, filters.available, filters.order.name, ids]);
+    if (displayedQuery != queryKey) append = false;
     setState(() {
       loading = true;
       failed = false;
-      if (!append) showingCached = false;
-      // Keep the last successful page visible while a weak connection reloads.
+      if (displayedQuery != queryKey) { rows = []; showingCached = false; }
       if (!append) { offset = 0; more = false; }
     });
     try {
@@ -995,10 +1003,14 @@ class _HomeScreenState extends State<HomeScreen> {
         final seen = rows.map((p) => p['id']).toSet();
         rows.addAll(page.where((p) => seen.add(p['id'])));
         loading = false;
-        showingCached = fromCache;
+        displayedQuery = queryKey;
+        showingCached = fromCache || (append && showingCached);
       });
     } catch (_) {
       if (mounted && generation == ticket) setState(() { loading = false; failed = true; });
+    }
+    if (mounted && generation == ticket && (failed || showingCached)) {
+      reconnect = Timer(const Duration(seconds: 30), () { if (mounted && !loading) reload(); });
     }
   }
 
@@ -1164,7 +1176,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisSpacing: 8, mainAxisSpacing: 6),
               itemBuilder: (_, i) {
                 final id = rows[i]['id'].toString();
-                return ProductCard(key: ValueKey(id), product: rows[i], onOpen: remember,
+                return ProductCard(key: ValueKey(id), product: rows[i], onOpen: remember, readOnly: showingCached,
                   saved: saved.contains(id), onSave: savedReady ? () => toggle(id) : null);
               })),
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20),
@@ -1204,7 +1216,8 @@ void addWithFeedback(BuildContext context, Map<String, dynamic> product) {
 }
 
 class ProductCard extends StatelessWidget {
-  const ProductCard({super.key, required this.product, this.saved = false, this.onSave, this.onOpen});
+  const ProductCard({super.key, required this.product, this.saved = false, this.onSave, this.onOpen, this.readOnly = false});
+  final bool readOnly;
   final VoidCallback? onOpen;
   final bool saved;
   final VoidCallback? onSave;
@@ -1227,15 +1240,18 @@ class ProductCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: openDetails,
+        onTap: readOnly ? null : openDetails,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(child: Stack(fit: StackFit.expand, children: [
             ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerLow,
             child: image == null
               ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
-              : Image.network(image, fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined))),
+              : CachedNetworkImage(imageUrl: image, fit: BoxFit.cover,
+                  memCacheWidth: 480, maxWidthDiskCache: 480,
+                  fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
+                  placeholder: (_, __) => const Icon(Icons.image_outlined),
+                  errorWidget: (_, __, ___) => const Icon(Icons.image_not_supported_outlined))),
             if (onSave != null)
               PositionedDirectional(top: 4, end: 4, child: IconButton.filledTonal(
                 tooltip: saved ? 'له خوښو لرې کړه' : 'خوښو ته زیات کړه',
@@ -1268,7 +1284,7 @@ class ProductCard extends StatelessWidget {
                   style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900)))),
               IconButton.filled(
                 tooltip: stock <= 0 ? 'خلاص شوی' : 'ټوکرۍ ته زیات کړه',
-                onPressed: stock <= 0 ? null : () {
+                onPressed: stock <= 0 || readOnly ? null : () {
                   addWithFeedback(context, product);
                 },
                 icon: Icon(stock <= 0 ? Icons.remove_shopping_cart_outlined : Icons.add_rounded)),
@@ -1276,7 +1292,7 @@ class ProductCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             child: TextButton(
-              onPressed: openDetails,
+              onPressed: readOnly ? null : openDetails,
               style: TextButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                 foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
