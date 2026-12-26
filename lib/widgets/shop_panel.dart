@@ -43,7 +43,13 @@ class _ShopPanelState extends State<ShopPanel> {
           child: logo.startsWith('https://') ? Image.network(logo, fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => const Icon(Icons.storefront))
             : const Icon(Icons.storefront))),
-        title: Text(data['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Row(children: [
+          Expanded(child: Text(data['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold))),
+          Tooltip(message: 'د بازار له خوا تایید شوی دوکان', child: Icon(
+            Icons.verified, size: 20, color: Theme.of(context).colorScheme.primary,
+            semanticLabel: 'تایید شوی دوکان',
+          )),
+        ]),
         subtitle: Text("${data['district']}  ·  تایید شوی دوکان\n$rating"),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
