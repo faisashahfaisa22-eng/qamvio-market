@@ -971,9 +971,10 @@ class _HomeScreenState extends State<HomeScreen> {
       'offset': pageOffset,
     });
     final cacheKey = 'market.catalog.page.v1.${widget.account}.${base64Url.encode(utf8.encode(cacheIdentity))}';
-    final prefs = await SharedPreferences.getInstance();
     try {
       final fresh = await widget.fetchProducts(filters, pageOffset);
+      try {
+      final prefs = await SharedPreferences.getInstance();
       await prefs.setString(cacheKey, jsonEncode(fresh));
       final keys = prefs.getKeys().where((key) => key.startsWith('market.catalog.page.v1.')).toList();
       if (keys.length > 30) {
@@ -981,8 +982,12 @@ class _HomeScreenState extends State<HomeScreen> {
           await prefs.remove(oldKey);
         }
       }
+      } catch (_) {
+        // Local storage failure must not discard a successful network response.
+      }
       return (fresh, false);
     } catch (_) {
+      final prefs = await SharedPreferences.getInstance();
       final cached = prefs.getString(cacheKey);
       if (cached == null) rethrow;
       final decoded = jsonDecode(cached);
@@ -1011,7 +1016,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final (data, fromCache) = await loadPageWithCache(filters, offset);
       if (!mounted || generation != ticket) return;
       setState(() {
-        more = !onlySaved && data.length > CatalogQuery.pageSize;
+        more = !fromCache && !onlySaved && data.length > CatalogQuery.pageSize;
         final page = more ? data.take(CatalogQuery.pageSize) : data;
         if (!append) rows = [];
         offset += page.length;
@@ -1104,7 +1109,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: const Text(
-                'انټرنېټ کمزوری دی؛ خوندي شوي محصولات ښکاري. بیې او موجودي د فرمایش پر مهال بیا تاییدېږي.',
+                'انټرنېټ کمزوری دی؛ خوندي شوي محصولات ښکاري. د پېرلو لپاره انټرنېټ ته بیا وصل شئ.',
                 textAlign: TextAlign.center,
               ),
             )),
