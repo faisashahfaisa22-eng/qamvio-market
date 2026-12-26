@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ShopPanel extends StatefulWidget {
@@ -40,8 +41,11 @@ class _ShopPanelState extends State<ShopPanel> {
           : '★ ${(reviews.fold<num>(0, (sum, r) => sum + (r['rating'] as num)) / reviews.length).toStringAsFixed(1)} / 5  ·  وروستي ${reviews.length} نظرونه';
       return Card(child: ExpansionTile(
         leading: ClipOval(child: SizedBox.square(dimension: 44,
-          child: logo.startsWith('https://') ? Image.network(logo, fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => const Icon(Icons.storefront))
+          child: logo.startsWith('https://') ? CachedNetworkImage(imageUrl: logo, fit: BoxFit.cover,
+            memCacheWidth: 128, maxWidthDiskCache: 128,
+            fadeInDuration: Duration.zero,
+            placeholder: (_, __) => const Icon(Icons.storefront),
+            errorWidget: (_, __, ___) => const Icon(Icons.storefront))
             : const Icon(Icons.storefront))),
         title: Row(children: [
           Expanded(child: Text(data['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold))),
