@@ -140,12 +140,14 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   StreamSubscription<AuthState>? _authSubscription;
+  String? _lastAccount;
   bool _passwordRecoveryActive = false;
   bool _authStreamUnavailable = false;
 
   @override
   void initState() {
     super.initState();
+    _lastAccount = supabase.auth.currentUser?.id;
     _listenToAuthChanges();
   }
 
@@ -154,7 +156,16 @@ class _AuthGateState extends State<AuthGate> {
     _authSubscription = supabase.auth.onAuthStateChange.listen(
       (state) {
         if (!mounted) return;
-        if (state.event == AuthChangeEvent.signedOut) context.read<CartStore>().clear();
+        final previous = _lastAccount;
+        _lastAccount = state.session?.user.id;
+        if (state.event == AuthChangeEvent.signedOut ||
+            (previous != null && _lastAccount != null && previous != _lastAccount)) {
+          context.read<CartStore>().clear();
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          if (previous != null) {
+            unawaited(clearCatalogPages(previous).catchError((_) {}));
+          }
+        }
         setState(() {
           _authStreamUnavailable = false;
           if (state.event == AuthChangeEvent.passwordRecovery) {
@@ -962,6 +973,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted || term == null) return;
       if (term.isEmpty) {
         await history.clear();
+        await clearCatalogPages(widget.account);
         return;
       }
       search.text = term;
@@ -1058,6 +1070,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final fresh = await widget.fetchProducts(filters, pageOffset);
       try {
       final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return (fresh, false);
       await prefs.setString(cacheKey, jsonEncode(fresh));
       final keys = prefs.getKeys().where((key) => key.startsWith('market.catalog.page.v1.')).toList();
       if (keys.length > 30) {

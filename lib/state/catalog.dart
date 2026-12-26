@@ -117,3 +117,11 @@ List<Product> relatedProducts(Product current, List<Product> candidates) {
   results.sort((a,b) => scores[b['id']]!.compareTo(scores[a['id']]!));
   return results.take(6).toList();
 }
+
+Future<void> clearCatalogPages(String account) async {
+  final prefs = await SharedPreferences.getInstance();
+  final prefix = 'market.catalog.page.v1.$account.';
+  for (final key in prefs.getKeys().where((key) => key.startsWith(prefix)).toList()) {
+    if (!await prefs.remove(key)) throw StateError('Cache unavailable');
+  }
+}

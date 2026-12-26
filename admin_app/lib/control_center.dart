@@ -315,7 +315,7 @@ class _RecordsState extends State<Records> {
 
 const labels={'full_name':'نوم','phone':'ټیلیفون','shop_name':'دوکان','buyer_name':'مشتري',
  'price':'بیه','regular_price':'اصلي بیه','stock_qty':'موجودي','status':'حالت','total':'ټول',
- 'delivery_fee':'کرایه','commission_pct':'کمېشن ٪','commission_amount':'کمېشن','amount':'مبلغ',
+ 'reason':'د غوښتنې دلیل','delivery_fee':'کرایه','commission_pct':'کمېشن ٪','commission_amount':'کمېشن','amount':'مبلغ',
  'is_active':'فعال','district':'ولسوالي','province':'ولایت','roles':'دندې','order_no':'فرمایش',
  'rider_name':'رایډر','owner_name':'خاوند','delivery_street':'پته','base_fee':'اساسي بیه'};
 
@@ -380,7 +380,8 @@ class FleetMap extends StatefulWidget {
 
 RecordData freshFleetRow(RecordData row,DateTime now){
   final updated=DateTime.tryParse('${row["updated"]}');
-  if(updated==null || now.difference(updated)>const Duration(seconds:25)){
+  if(updated==null || updated.isAfter(now.add(const Duration(seconds:5))) ||
+      now.difference(updated)>const Duration(seconds:25)){
     return {...row,'lat':null,'lng':null};
   }
   return row;

@@ -33,6 +33,17 @@ void main() {
     expect(calls.length, 2);
   });
 
+  test('erase private catalog queries only for the selected account', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('market.catalog.page.v1.one.query', '[]');
+    await prefs.setString('market.catalog.page.v1.one2.query', '[]');
+    await prefs.setBool('market.lite.v1.one', true);
+    await clearCatalogPages('one');
+    expect(prefs.containsKey('market.catalog.page.v1.one.query'), isFalse);
+    expect(prefs.containsKey('market.catalog.page.v1.one2.query'), isTrue);
+    expect(prefs.getBool('market.lite.v1.one'), isTrue);
+  });
+
   test('search history is scoped, bounded, deduplicated and erasable', () async {
     final history = SearchHistory('first');
     for (int i = 0; i < 12; i++) {

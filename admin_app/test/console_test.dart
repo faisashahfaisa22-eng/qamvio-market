@@ -2,6 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_admin/control_center.dart';
 
 void main(){
+  test('future rider fixes are hidden and completed refunds stay closed',(){
+    final now = DateTime.utc(2026,1,1);
+    expect(point(freshFleetRow({'lat':34,'lng':70,
+      'updated':now.add(const Duration(minutes:1)).toIso8601String()},now)),isNull);
+    expect(financialActions('refunds','requested'),['approve','reject']);
+    expect(financialActions('refunds','processed'),isEmpty);
+    expect(financialActions('refunds','rejected'),isEmpty);
+  });
   test('preserve exact rider coordinates and expire only the rider marker',(){
     final now=DateTime.utc(2026,1,1);
     final row=<String,dynamic>{'lat':34.12345,'lng':70.56789,'updated':now.toIso8601String(),'shop_lat':35,'shop_lng':71};
