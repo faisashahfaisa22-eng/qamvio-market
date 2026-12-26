@@ -1109,7 +1109,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const MarketTitle('SELLER', logo: 'assets/qamvio_seller.webp'),
-        actions: const [ChatInboxButton(seller: true), AppearanceButton()],
+        actions: const [ChatInboxButton(seller: true), QamvioAboutButton(), AppearanceButton()],
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -2949,7 +2949,7 @@ class SellerProfileScreen extends StatelessWidget {
     final user = supabase.auth.currentUser;
     final commission = (shop['commission_pct'] as num?)?.toString() ?? '0';
     return Scaffold(
-      appBar: AppBar(title: const Text('د پلورونکي حساب'), actions: const [AppearanceButton()]),
+      appBar: AppBar(title: const Text('د پلورونکي حساب'), actions: const [QamvioAboutButton(), AppearanceButton()]),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -2988,31 +2988,7 @@ class SellerProfileScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('د QAMVIO په اړه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  SizedBox(height: 8),
-                  Text('د مرستې او اړیکې لپاره:'),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.email_outlined),
-                    title: Text('Email'),
-                    subtitle: SelectableText('faisalsafi273@gmail.com'),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.chat_outlined),
-                    title: Text('WhatsApp'),
-                    subtitle: SelectableText('+93 773 582 350'),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          const QamvioFounderCard(),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => openQamvioPrivacyPolicy(context),
