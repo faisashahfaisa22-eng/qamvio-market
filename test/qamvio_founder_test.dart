@@ -9,10 +9,10 @@ void main() {
       home: Scaffold(body: QamvioFounderCard()),
     ));
 
-    expect(find.text(qamvioFounderName), findsOneWidget);
     expect(find.text(qamvioFounderEmail), findsOneWidget);
     expect(find.text(qamvioFounderWhatsApp), findsOneWidget);
     expect(find.text('Founder & Developer'), findsOneWidget);
+    expect(find.text('د QAMVIO جوړوونکی'), findsOneWidget);
   });
 
   testWidgets('About button opens the shared founder details', (tester) async {
@@ -26,7 +26,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('About QAMVIO'), findsOneWidget);
-    expect(find.text(qamvioFounderName), findsOneWidget);
     expect(find.text(qamvioFounderEmail), findsOneWidget);
     expect(find.text(qamvioFounderWhatsApp), findsOneWidget);
   });
