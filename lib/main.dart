@@ -2845,26 +2845,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
               label: const Text('نوم بدل کړه'),
             ),
             const SizedBox(height: 20),
-            const Card(
+            Card(
               child: Padding(
-                padding: EdgeInsets.all(16),
+                padding: const EdgeInsets.all(18),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('د QAMVIO په اړه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                    SizedBox(height: 8),
-                    Text('د مرستې او اړیکې لپاره:'),
+                    const CircleAvatar(
+                      radius: 52,
+                      backgroundImage: AssetImage('assets/qamvio_founder.webp'),
+                    ),
+                    const SizedBox(height: 12),
+                    Text('د QAMVIO جوړوونکی',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      )),
+                    const SizedBox(height: 4),
+                    Text('Founder & Developer',
+                      style: Theme.of(context).textTheme.bodySmall),
+                    const SizedBox(height: 8),
+                    const Text('د QAMVIO په اړه د مرستې او اړیکې لپاره:',
+                      textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.email_outlined),
-                      title: Text('Email'),
-                      subtitle: SelectableText('faisalsafi273@gmail.com'),
+                      leading: const Icon(Icons.email_outlined),
+                      title: const Text('Email'),
+                      subtitle: const SelectableText('faisalsafi273@gmail.com'),
+                      onTap: () => launchUrl(Uri.parse('mailto:faisalsafi273@gmail.com')),
                     ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.chat_outlined),
-                      title: Text('WhatsApp'),
-                      subtitle: SelectableText('+93 773 582 350'),
+                      leading: const Icon(Icons.chat_outlined, color: Colors.green),
+                      title: const Text('WhatsApp'),
+                      subtitle: const SelectableText('+93 773 582 350'),
+                      onTap: () => launchUrl(Uri.parse('https://wa.me/93773582350'),
+                        mode: LaunchMode.externalApplication),
                     ),
                   ],
                 ),
