@@ -1,4 +1,5 @@
 import 'checkout_gps.dart';
+import 'widgets/image_search.dart';
 import 'package:qamvio_chat/qamvio_chat.dart';
 import 'widgets/delivery_tracking_screen.dart';
 import 'widgets/market_sections.dart';
@@ -31,6 +32,7 @@ import 'package:qamvio_core/password_policy.dart';
 
 part 'widgets/refund_dialog.dart';
 part 'widgets/nearby.dart';
+part 'widgets/rewards.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -779,9 +781,9 @@ Future<List<Product>> fetchCategories() => retryMarketRead(() async =>
 
 Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
     filters.page(offset, (ids, start, end) async {
-      Future<List<Product>> request(bool offers) async {
+      Future<List<Product>> request(bool offers, {bool timed = false}) async {
       var q = supabase.from('products')
-        .select('id,shop_id,category_id,name,description,unit,price,${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
+        .select('id,shop_id,category_id,name,description,unit,price,${timed ? 'offer_ends_at,' : ''}${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,updated_at,deleted_at,product_images(url,sort_order)')
         .eq('is_listed', true).isFilter('deleted_at', null);
       if (filters.category != null) q = q.eq('category_id', filters.category!);
       if (filters.available || filters.deals) q = q.gte('stock_qty', 1);
@@ -803,10 +805,15 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
       return await retryMarketRead(() => sorted.order('id').range(start, end));
       }
       try {
-        return await request(true);
+        return await request(true, timed: true);
       } on PostgrestException catch (e) {
         if (e.code != '42703' && e.code != 'PGRST204') rethrow;
-        return request(false);
+        try {
+          return await request(true);
+        } on PostgrestException catch (fallback) {
+          if (fallback.code != '42703' && fallback.code != 'PGRST204') rethrow;
+          return request(false);
+        }
       }
     });
 
@@ -859,10 +866,22 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> voiceSearch(String language) async {
+  bool identifying = false;
+
+  Future<void> imageSearch() async {
+    if (identifying) return;
+    setState(() => identifying = true);
     try {
-      final phrase = await const MethodChannel('qamvio/checkout')
-          .invokeMethod<String>('voiceSearch', language);
+      await searchSuggestion(await searchByPhoto(context));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('انځور ونه لوستل شو. بل انځور غوره کړئ.')));
+    } finally {
+      if (mounted) setState(() => identifying = false);
+    }
+  }
+
+  Future<void> searchSuggestion(String? phrase) async {
       if (!mounted || phrase == null || phrase.trim().isEmpty) return;
       final value = phrase.trim();
       search.value = TextEditingValue(text: value,
@@ -871,6 +890,13 @@ class _HomeScreenState extends State<HomeScreen> {
       onlySaved = available = deals = false;
       if (scroll.hasClients) scroll.jumpTo(0);
       await reload();
+  }
+
+  Future<void> voiceSearch(String language) async {
+    try {
+      final phrase = await const MethodChannel('qamvio/checkout')
+          .invokeMethod<String>('voiceSearch', language);
+      await searchSuggestion(phrase);
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('غږیز لټون ممکن نه شو. نوم په لیکلو ولټوئ.')));
@@ -1201,6 +1227,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 FilterChip(avatar: const Icon(Icons.data_saver_on, size: 18),
                   label: const Text('کم مصرف'), selected: lite,
                   onSelected: preferenceReady ? changeLite : null),
+                IconButton(tooltip: 'په انځور لټون',
+                  onPressed: identifying ? null : imageSearch,
+                  icon: identifying ? const SizedBox.square(dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.image_search)),
                 PopupMenuButton<String>(
                   tooltip: 'غږیز لټون', icon: const Icon(Icons.mic_outlined),
                   onSelected: voiceSearch,
@@ -1620,6 +1650,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (product['offer_ends_at'] != null)
+                    Text('د تخفیف پای  ${DateTime.tryParse(product['offer_ends_at'].toString())?.toLocal().toString().split('.').first ?? ''}'),
                   if (product['regular_price'] != null)
                     Text("${product['regular_price']} AFN", textDirection: TextDirection.ltr,
                       style: const TextStyle(decoration: TextDecoration.lineThrough)),
@@ -2826,6 +2858,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const _Rewards())),
+              icon: const Icon(Icons.card_giftcard),
+              label: const Text('امتیازونه او بلنې'),
+            ),
             OutlinedButton.icon(
               onPressed: () => openQamvioPrivacyPolicy(context),
               icon: const Icon(Icons.privacy_tip_outlined),

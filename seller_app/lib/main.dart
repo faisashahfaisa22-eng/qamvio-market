@@ -1521,7 +1521,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
     if (saved == true && mounted) unawaited(refreshProducts());
   }
 
-  Future<void> offer(Map<String, dynamic> product) async {
+  Future<void> offer(Map<String, dynamic> product, {bool timed = false}) async {
     final old = product['price'] as int;
     final regular = product['regular_price'] as int?;
     final selected = await showDialog<int>(
@@ -1531,6 +1531,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
     if (selected == null || !mounted) return;
     try {
       final changed = await supabase.from('products').update({
+        if (timed) 'offer_ends_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
         'regular_price': regular == null ? old : null,
         'price': selected,
       }).eq('id', product['id'].toString()).eq('shop_id', widget.shop['id'].toString())
@@ -1696,10 +1697,15 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                       onSelected: (action) {
                         if (action == 'edit') editProduct(product);
                         if (action == 'offer') offer(product);
+                        if (action == 'flash') offer(product, timed: true);
                         if (action == 'stock') addStock(product);
                         if (action == 'delete') deleteProduct(product);
                       },
                       itemBuilder: (_) => [
+                        if (product.containsKey('regular_price') && product['regular_price'] == null &&
+                            (product['price'] as int) > 0)
+                          const PopupMenuItem(value: 'flash', child: ListTile(dense: true,
+                            leading: Icon(Icons.timer_outlined), title: Text('۲۴ ساعته تخفیف'))),
                         if (product.containsKey('regular_price') && (product['price'] as int) > 0)
                           PopupMenuItem(value: 'offer', child: ListTile(dense: true,
                             leading: const Icon(Icons.local_offer_outlined),

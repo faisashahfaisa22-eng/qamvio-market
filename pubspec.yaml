@@ -13,6 +13,8 @@ dependencies:
     path: packages/qamvio_ui
   flutter:
     sdk: flutter
+  image_picker: ^1.1.2
+  google_mlkit_image_labeling: 0.15.0
   cached_network_image: ^3.4.1
   cupertino_icons: ^1.0.8
   supabase_flutter: ^2.8.4
