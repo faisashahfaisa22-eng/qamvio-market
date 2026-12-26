@@ -1784,8 +1784,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
     final remaining = 6 - existingImages.length - additionalImages.length;
     if (remaining <= 0) return;
     final picked = await ImagePicker().pickMultiImage(
-      imageQuality: 85,
-      maxWidth: 1600,
+      imageQuality: 75,
+      maxWidth: 1200,
+      maxHeight: 1200,
     );
     if (picked.isNotEmpty && mounted) {
       setState(() => additionalImages.addAll(picked.take(remaining)));
@@ -2092,8 +2093,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
 
   Future<void> chooseImages() async {
     final picked = await ImagePicker().pickMultiImage(
-      imageQuality: 85,
-      maxWidth: 1600,
+      imageQuality: 75,
+      maxWidth: 1200,
+      maxHeight: 1200,
     );
     if (picked.isNotEmpty && mounted) {
       setState(() => images = picked.take(6).toList());
