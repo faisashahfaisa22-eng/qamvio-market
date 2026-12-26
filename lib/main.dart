@@ -940,7 +940,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<(List<Product>, bool)> loadPageWithCache(CatalogQuery filters, int pageOffset) async {
-    final savedIds = filters.saved?.toList()..sort();
+    final savedIds = filters.saved?.toList();
+    savedIds?.sort();
     final cacheIdentity = jsonEncode({
       'search': filters.search.trim(),
       'category': filters.category,
@@ -950,7 +951,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'saved': savedIds,
       'offset': pageOffset,
     });
-    final cacheKey = 'market.catalog.page.v1.${base64Url.encode(utf8.encode(cacheIdentity))}';
+    final cacheKey = 'market.catalog.page.v1.${widget.account}.${base64Url.encode(utf8.encode(cacheIdentity))}';
     final prefs = await SharedPreferences.getInstance();
     try {
       final fresh = await widget.fetchProducts(filters, pageOffset);
@@ -1169,7 +1170,7 @@ class _HomeScreenState extends State<HomeScreen> {
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20),
             child: Center(child: loading ? const CircularProgressIndicator()
               : failed || more ? OutlinedButton(
-                onPressed: () => reload(append: rows.isNotEmpty),
+                onPressed: () => reload(append: !failed && rows.isNotEmpty),
                 child: Text(failed ? 'بیا هڅه وکړه' : 'نور محصولات وګوره'))
               : rows.isNotEmpty ? const SizedBox.shrink() : Column(children: [
                 Text(deals && category == null && search.text.isEmpty ? 'اوس مهال تخفیف لرونکي توکي نشته.' : onlySaved && saved.isEmpty ? 'د خوښې توکو د ساتلو لپاره پر زړه ټچ وکړه.'
