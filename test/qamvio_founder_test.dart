@@ -16,9 +16,9 @@ void main() {
   });
 
   testWidgets('About button opens the shared founder details', (tester) async {
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        appBar: AppBar(actions: [QamvioAboutButton()]),
+        appBar: AppBar(actions: const [QamvioAboutButton()]),
       ),
     ));
 
