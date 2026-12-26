@@ -82,6 +82,9 @@ class _HomeState extends State<ControlHome> {
       const SizedBox(height:12),
       FilledButton.icon(onPressed:()=>open(widget.approvals),
         icon:const Icon(Icons.verified_user_outlined),label:const Text('د دوکان او رایډر غوښتنې')),
+
+      const SizedBox(height:12),
+      const AdminMarketplacePreview(),
       FilledButton.tonalIcon(onPressed:()=>open((_)=>const FleetMap()),
         icon:const Icon(Icons.map_outlined),label:Text(sections['fleet']!)),
       for(final section in sections.entries.where((e)=>e.key!='fleet'))
@@ -98,6 +101,179 @@ class _HomeState extends State<ControlHome> {
         onTap:()=>notice(context,null)),
     ]),
   );
+}
+
+
+class _AdminMarketplaceData {
+  const _AdminMarketplaceData({required this.shops, required this.products, required this.shopNames});
+  final Rows shops;
+  final Rows products;
+  final Map<String, String> shopNames;
+}
+
+class AdminMarketplacePreview extends StatefulWidget {
+  const AdminMarketplacePreview({super.key});
+
+  @override
+  State<AdminMarketplacePreview> createState() => _AdminMarketplacePreviewState();
+}
+
+class _AdminMarketplacePreviewState extends State<AdminMarketplacePreview> {
+  late Future<_AdminMarketplaceData> preview = loadPreview();
+
+  Future<_AdminMarketplaceData> loadPreview() async {
+    final shopRows = await _db
+        .from('shops')
+        .select('id,name,district,created_at')
+        .eq('status', 'approved')
+        .order('created_at', ascending: false)
+        .limit(4);
+    final shops = Rows.from(shopRows);
+
+    final recentProducts = await _db
+        .from('products')
+        .select('id,shop_id,name,price,updated_at')
+        .eq('is_listed', true)
+        .order('updated_at', ascending: false)
+        .limit(20);
+    final productRows = Rows.from(recentProducts);
+    final shopIds = productRows.map((row) => row['shop_id'].toString()).toSet().toList();
+    final shopNames = <String, String>{};
+    final approvedShopIds = <String>{};
+    if (shopIds.isNotEmpty) {
+      final productShops = await _db
+          .from('shops')
+          .select('id,name,status')
+          .inFilter('id', shopIds);
+      for (final shop in Rows.from(productShops)) {
+        if (shop['status'] == 'approved') {
+          final id = shop['id'].toString();
+          approvedShopIds.add(id);
+          shopNames[id] = shop['name']?.toString() ?? 'دوکان';
+        }
+      }
+    }
+    final products = productRows
+        .where((row) => approvedShopIds.contains(row['shop_id'].toString()))
+        .take(4)
+        .toList();
+    return _AdminMarketplaceData(shops: shops, products: products, shopNames: shopNames);
+  }
+
+  void openRecords(String kind) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => Records(kind)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: FutureBuilder<_AdminMarketplaceData>(
+            future: preview,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (snapshot.hasError) {
+                return Row(
+                  children: [
+                    const Expanded(child: Text('د بازار لنډیز ترلاسه نه شو.')),
+                    TextButton(
+                      onPressed: () => setState(() => preview = loadPreview()),
+                      child: const Text('بیا هڅه'),
+                    ),
+                  ],
+                );
+              }
+              final data = snapshot.data!;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'د QAMVIO د بازار لنډیز',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'تازه کول',
+                        onPressed: () => setState(() => preview = loadPreview()),
+                        icon: const Icon(Icons.refresh),
+                      ),
+                    ],
+                  ),
+                  const Text('وروستي تایید شوي دوکانونه',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  if (data.shops.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('تر اوسه تایید شوي دوکانونه نشته.'),
+                    )
+                  else
+                    ...data.shops.map((shop) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.storefront_outlined),
+                          title: Text(shop['name']?.toString() ?? 'دوکان'),
+                          subtitle: Text(shop['district']?.toString() ?? ''),
+                          trailing: const Icon(Icons.chevron_left),
+                          onTap: () => openRecords('shops'),
+                        )),
+                  const Divider(),
+                  const Text('وروستي لیست شوي محصولات',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  if (data.products.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('تر اوسه عام محصولات نه دي لیست شوي.'),
+                    )
+                  else
+                    ...data.products.map((product) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.inventory_2_outlined),
+                          title: Text(product['name']?.toString() ?? 'محصول'),
+                          subtitle: Text(
+                            data.shopNames[product['shop_id'].toString()] ?? 'دوکان',
+                          ),
+                          trailing: Text(
+                            '${(product['price'] as num?)?.toInt() ?? 0} AFN',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          onTap: () => openRecords('products'),
+                        )),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        TextButton(
+                          onPressed: () => openRecords('shops'),
+                          child: const Text('ټول دوکانونه'),
+                        ),
+                        TextButton(
+                          onPressed: () => openRecords('products'),
+                          child: const Text('ټول محصولات'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
 }
 
 Widget retry(VoidCallback reload)=>Center(child:TextButton(onPressed:reload,
