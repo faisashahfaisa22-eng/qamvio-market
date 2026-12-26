@@ -3,7 +3,7 @@ import 'package:qamvio_chat/qamvio_chat.dart';
 import 'widgets/delivery_tracking_screen.dart';
 import 'widgets/market_sections.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, PlatformException;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, MethodChannel, PlatformException;
 import 'widgets/photo_viewer.dart';
 import 'widgets/shop_panel.dart';
 import 'state/catalog.dart';
@@ -62,7 +62,7 @@ class SupabaseStartupErrorApp extends StatefulWidget {
 }
 
 class _SupabaseStartupErrorAppState extends State<SupabaseStartupErrorApp> {
-  bool busy = true;
+  bool busy = false;
   bool ready = false;
   @override
   void initState() {
@@ -73,7 +73,7 @@ class _SupabaseStartupErrorAppState extends State<SupabaseStartupErrorApp> {
   }
 
   Future<void> initialize() async {
-    if (!mounted || ready) return;
+    if (!mounted || ready || busy) return;
     setState(() => busy = true);
     try {
       await Supabase.initialize(
@@ -820,6 +820,58 @@ class _HomeScreenState extends State<HomeScreen> {
   late final history = SearchHistory(widget.account);
   bool deals = false;
   bool browseAll = false;
+  bool lite = false;
+  bool preferenceReady = false;
+  String get liteKey => 'market.lite.v1.${widget.account}';
+
+  Future<void> restoreLite() async {
+    var enabled = false;
+    try {
+      enabled = (await SharedPreferences.getInstance()).getBool(liteKey) ?? false;
+    } catch (_) {
+      // The market remains usable if device preferences are unavailable.
+    }
+    if (!mounted) return;
+    setState(() {
+      lite = enabled;
+      preferenceReady = true;
+      if (!lite) highlights = loadOffers();
+    });
+  }
+
+  Future<void> changeLite(bool enabled) async {
+    setState(() {
+      lite = enabled;
+      if (!lite) highlights = loadOffers();
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted && lite == enabled && !await prefs.setBool(liteKey, enabled)) {
+        throw StateError('Storage unavailable');
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('دا ټاکنه یوازې د دې ناستې لپاره ده.')));
+    }
+  }
+
+  Future<void> voiceSearch(String language) async {
+    try {
+      final phrase = await const MethodChannel('qamvio/checkout')
+          .invokeMethod<String>('voiceSearch', language);
+      if (!mounted || phrase == null || phrase.trim().isEmpty) return;
+      final value = phrase.trim();
+      search.value = TextEditingValue(text: value,
+        selection: TextSelection.collapsed(offset: value.length));
+      category = null;
+      onlySaved = available = deals = false;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      await reload();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('غږیز لټون ممکن نه شو. نوم په لیکلو ولټوئ.')));
+    }
+  }
   late Future<List<Product>> highlights;
 
   Future<List<Product>> loadOffers() async {
@@ -912,7 +964,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     categories = widget.fetchCategories();
-    highlights = loadOffers();
+    highlights = Future.value(<Product>[]);
+    restoreLite();
     restore();
     reload();
   }
@@ -978,7 +1031,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await prefs.setString(cacheKey, jsonEncode(fresh));
       final keys = prefs.getKeys().where((key) => key.startsWith('market.catalog.page.v1.')).toList();
       if (keys.length > 30) {
-        for (final oldKey in keys.take(keys.length - 30)) {
+        for (final oldKey in keys.where((key) => key != cacheKey).take(keys.length - 30)) {
           await prefs.remove(oldKey);
         }
       }
@@ -1027,7 +1080,7 @@ class _HomeScreenState extends State<HomeScreen> {
         showingCached = fromCache || (append && showingCached);
       });
     } catch (_) {
-      if (mounted && generation == ticket) setState(() { loading = false; failed = true; });
+      if (mounted && generation == ticket) setState(() { loading = false; failed = true; showingCached = rows.isNotEmpty; });
     }
     if (mounted && generation == ticket && (failed || showingCached)) {
       reconnect = Timer(const Duration(seconds: 30), () { if (mounted && !loading) reload(); });
@@ -1092,7 +1145,7 @@ class _HomeScreenState extends State<HomeScreen> {
     body: RefreshIndicator(
       onRefresh: () async {
         categories = widget.fetchCategories();
-        highlights = loadOffers();
+        if (preferenceReady && !lite) highlights = loadOffers();
         await reload();
       },
       child: CustomScrollView(
@@ -1137,6 +1190,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               )),
               Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                FilterChip(avatar: const Icon(Icons.data_saver_on, size: 18),
+                  label: const Text('کم مصرف'), selected: lite,
+                  onSelected: preferenceReady ? changeLite : null),
+                PopupMenuButton<String>(
+                  tooltip: 'غږیز لټون', icon: const Icon(Icons.mic_outlined),
+                  onSelected: voiceSearch,
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'ps-AF', child: Text('پښتو')),
+                    PopupMenuItem(value: 'fa-AF', child: Text('دری')),
+                  ]),
                 FilterChip(label: const Text('یوازې موجود'), selected: available,
                   onSelected: (v) { available = v; reload(); }),
                 FilterChip(avatar: const Icon(Icons.favorite_outline, size: 18),
@@ -1153,7 +1216,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     reload();
                   }),
               ]),
-              if (search.text.isEmpty && category == null && !available && !deals &&
+              if (preferenceReady && !lite && !showingCached && !failed && search.text.isEmpty && category == null && !available && !deals &&
                   !onlySaved && order == PriceOrder.recent && rows.isNotEmpty)
                 if (browseAll)
                   TextButton(onPressed: () => setState(() => browseAll = false),
@@ -1196,7 +1259,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisSpacing: 8, mainAxisSpacing: 6),
               itemBuilder: (_, i) {
                 final id = rows[i]['id'].toString();
-                return ProductCard(key: ValueKey(id), product: rows[i], onOpen: remember, readOnly: showingCached,
+                return ProductCard(key: ValueKey(id), product: rows[i], onOpen: remember, readOnly: showingCached, hideImage: lite || !preferenceReady || showingCached,
                   saved: saved.contains(id), onSave: savedReady ? () => toggle(id) : null);
               })),
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(20),
@@ -1236,7 +1299,8 @@ void addWithFeedback(BuildContext context, Map<String, dynamic> product) {
 }
 
 class ProductCard extends StatelessWidget {
-  const ProductCard({super.key, required this.product, this.saved = false, this.onSave, this.onOpen, this.readOnly = false});
+  const ProductCard({super.key, required this.product, this.saved = false, this.onSave, this.onOpen, this.readOnly = false, this.hideImage = false});
+  final bool hideImage;
   final bool readOnly;
   final VoidCallback? onOpen;
   final bool saved;
@@ -1265,7 +1329,7 @@ class ProductCard extends StatelessWidget {
           Expanded(child: Stack(fit: StackFit.expand, children: [
             ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerLow,
-            child: image == null
+            child: hideImage || image == null
               ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
               : CachedNetworkImage(imageUrl: image, fit: BoxFit.cover,
                   memCacheWidth: 480, maxWidthDiskCache: 480,

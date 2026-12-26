@@ -2490,7 +2490,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
             return Center(
                 child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text('Wallet لوډ نه شو: ${state.error}'),
+              child: Text('والټ خلاص نه شو. بیا هڅه وکړئ.'),
             ));
           }
           if (!state.hasData) {
@@ -2581,6 +2581,21 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                         ),
                       )),
                 const SizedBox(height: 22),
+                if (data.transactions.isNotEmpty)
+                  Builder(builder: (context) {
+                    final totals = LedgerSummary.fromRows(data.transactions);
+                    return Card(child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('د وروستیو ${totals.count} معاملو راپور',
+                          style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        Text('والټ ته راغلې پیسې  ${totals.incoming} AFN'),
+                        Text('له والټ څخه وتلې پیسې  ${totals.outgoing} AFN'),
+                        Text('خالص بدلون  ${totals.net} AFN'),
+                      ]),
+                    ));
+                  }),
                 const Text('Wallet Transactions',
                     style:
                         TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
@@ -2594,7 +2609,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                   )
                 else
                   ...data.transactions.map((t) {
-                    final amount = (t['amount'] as num?)?.toInt() ?? 0;
+                    final amount = (t['amount'] as num?) ?? 0;
                     final positive = amount >= 0;
                     return Card(
                       child: ListTile(
