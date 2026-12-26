@@ -11,6 +11,7 @@ import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -27,6 +28,9 @@ import 'state/cart_store.dart';
 import 'state/order_tracking.dart';
 import 'widgets/buyer_delivery_otp_card.dart';
 import 'package:qamvio_core/password_policy.dart';
+
+part 'widgets/refund_dialog.dart';
+part 'widgets/nearby.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1190,6 +1194,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               )),
               Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                ActionChip(label: const Text('نږدې دوکانونه'),
+                  avatar: const Icon(Icons.near_me_outlined, size: 18),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => _Nearby(lite || !preferenceReady)))),
                 FilterChip(avatar: const Icon(Icons.data_saver_on, size: 18),
                   label: const Text('کم مصرف'), selected: lite,
                   onSelected: preferenceReady ? changeLite : null),
@@ -1942,7 +1950,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = e is PostgrestException && e.message == 'Price changed'
-        ? 'بیه بدله شوې ده. فرمایش ثبت نه شو. لېست تازه او توکي بیا ټوکرۍ ته زیات کړه.' : e.toString());
+        ? 'بیه بدله شوې ده. فرمایش ثبت نه شو. لېست تازه او توکي بیا ټوکرۍ ته زیات کړه.' : 'ثبت ونه تایید شو. له بیا هڅې مخکې خپل فرمایشونه وګورئ.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1966,7 +1974,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         future: zonesFuture,
         builder: (context, state) {
           if (state.hasError) {
-            return Center(child: Text('Delivery zones لوډ نه شول: ${state.error}'));
+            return Center(child: Text('Delivery zones لوډ نه شول. بیا هڅه وکړئ.'));
           }
           if (!state.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -2177,7 +2185,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
+          'id,order_no,status,payment_status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
         )
         .eq('buyer_id', user.id)
         .order('placed_at', ascending: false)
@@ -2295,10 +2303,10 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
           const SnackBar(content: Text('فرمایش لغوه شو او Stock بېرته خلاص شو.')),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فرمایش لغوه نه شو: $e')),
+          SnackBar(content: Text('فرمایش لغوه نه شو. بیا هڅه وکړئ.')),
         );
       }
     }
@@ -2315,7 +2323,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
         future: orders,
         builder: (context, state) {
           if (state.hasError) {
-            return Center(child: Text('فرمایشونه لوډ نه شول: ${state.error}'));
+            return Center(child: Text('فرمایشونه لوډ نه شول. بیا هڅه وکړئ.'));
           }
           if (!state.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -2392,6 +2400,20 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                     ),
                     childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     children: [
+                      if ((status == 'delivered' && order['payment_status'] == 'paid') ||
+                          status == 'refunded')
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.receipt_long_outlined),
+                          label: const Text('شکایت او د پیسو بېرته غوښتنه'),
+                          onPressed: () async {
+                            final ok = await showDialog<bool>(context: context,
+                              barrierDismissible: false, builder: (_) => _RefundDialog(order));
+                            if (!context.mounted || ok == null) return;
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(ok ? 'غوښتنه ثبت شوه.' :
+                                'ثبت ونه تایید شو. له بیا لېږلو مخکې د غوښتنې حالت وګورئ.')));
+                            await refreshOrders();
+                          }),
                       if (status == 'delivered')
                         OutlinedButton.icon(
                           onPressed: reviewed.contains(order['id']) ? null : () => review(order['id'].toString()),
@@ -2570,10 +2592,10 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
           .eq('id', item['id'].toString())
           .eq('user_id', supabase.auth.currentUser!.id);
       if (mounted) unawaited(refreshNotifications());
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خبرتیا لوستل شوې نه شوه: $e')),
+          SnackBar(content: Text('خبرتیا لوستل شوې نه شوه. بیا هڅه وکړئ.')),
         );
       }
     }
@@ -2587,10 +2609,10 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
           .eq('user_id', supabase.auth.currentUser!.id)
           .eq('is_read', false);
       if (mounted) unawaited(refreshNotifications());
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خبرتیاوې تازه نه شوې: $e')),
+          SnackBar(content: Text('خبرتیاوې تازه نه شوې. بیا هڅه وکړئ.')),
         );
       }
     }
@@ -2612,7 +2634,7 @@ class _BuyerNotificationsScreenState extends State<BuyerNotificationsScreen> {
         future: notifications,
         builder: (context, state) {
           if (state.hasError) {
-            return Center(child: Text('خبرتیاوې لوډ نه شوې: ${state.error}'));
+            return Center(child: Text('خبرتیاوې لوډ نه شوې. بیا هڅه وکړئ.'));
           }
           if (!state.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -2736,10 +2758,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SnackBar(content: Text('نوم په بریالیتوب ثبت شو.')),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('نوم ثبت نه شو: $e')),
+          SnackBar(content: Text('نوم ثبت نه شو. بیا هڅه وکړئ.')),
         );
       }
     }
@@ -2757,7 +2779,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
-            return Center(child: Text('حساب لوډ نه شو: ${snap.error}'));
+            return Center(child: Text('حساب لوډ نه شو. بیا هڅه وکړئ.'));
           }
           final data = snap.data;
           final name = data?['full_name']?.toString() ?? '';
