@@ -8,6 +8,8 @@ on:
       - 'supabase/config.toml'
       - 'supabase/functions/qamvio-account-deletion/**'
       - 'supabase/functions/send-seller-push/**'
+      - 'supabase/functions/qamvio-whatsapp-send/**'
+      - 'supabase/functions/qamvio-whatsapp-send/**'
       - 'supabase/migrations/**'
       - '.github/workflows/supabase-functions.yml'
   push:
