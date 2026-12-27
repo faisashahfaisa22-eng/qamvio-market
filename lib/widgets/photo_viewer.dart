@@ -55,7 +55,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
               transformationController: zoom, maxScale: 5,
               child: SizedBox(width: size.maxWidth, height: size.maxHeight,
                 child: widget.imageBuilder?.call(url) ?? Image.network(url,
-                  fit: BoxFit.contain, semanticLabel: widget.name,
+                  fit: BoxFit.contain, cacheWidth: 1440, semanticLabel: widget.name,
                   errorBuilder: (_, __, ___) => const Center(
                     child: Text('عکس خلاص نه شو', style: TextStyle(color: Colors.white))))),
             ),
