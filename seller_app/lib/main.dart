@@ -1686,7 +1686,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                             child: Image.network(image.toString(),
                                 width: 54,
                                 height: 54,
-                                fit: BoxFit.cover,
+                                fit: BoxFit.cover, cacheWidth: 162, cacheHeight: 162,
                                 errorBuilder: (_, __, ___) =>
                                     const Icon(Icons.image_not_supported))),
                     title: Text(product['name'].toString()),
@@ -1781,8 +1781,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
     final remaining = 6 - existingImages.length - additionalImages.length;
     if (remaining <= 0) return;
     final picked = await ImagePicker().pickMultiImage(
-      imageQuality: 85,
-      maxWidth: 1600,
+      imageQuality: 80,
+      maxWidth: 1200,
+      maxHeight: 1200,
     );
     if (picked.isNotEmpty && mounted) {
       setState(() => additionalImages.addAll(picked.take(remaining)));
@@ -1982,7 +1983,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                               item['url'].toString(),
                               width: 58,
                               height: 58,
-                              fit: BoxFit.cover,
+                              fit: BoxFit.cover, cacheWidth: 174, cacheHeight: 174,
                               errorBuilder: (_, __, ___) => const SizedBox(
                                 width: 58,
                                 height: 58,
