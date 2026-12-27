@@ -155,8 +155,8 @@ jobs:
           echo "::error::Unable to install Android NDK after three attempts."
           exit 1
 
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Build architecture-specific release APKs
+        run: flutter build apk --release --split-per-abi
 
       - name: Build release App Bundle
         run: flutter build appbundle --release
@@ -174,13 +174,15 @@ jobs:
           sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           apksigner="$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$apksigner" || { echo "::error::Android apksigner was not found."; exit 1; }
-          "$apksigner" verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk
+          for apk in seller_app/build/app/outputs/flutter-apk/*.apk; do
+            "$apksigner" verify --verbose --print-certs "$apk"
+          done
 
       - name: Upload seller APK
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.signing.outputs.configured == 'true' && 'qamvio-seller-release-apk' || 'qamvio-seller-test-apk' }}
-          path: seller_app/build/app/outputs/flutter-apk/app-release.apk
+          path: seller_app/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
           retention-days: 7
 
