@@ -13,6 +13,7 @@ Flutter Android marketplace buyer app for Afghanistan.
 - Product and category browsing
 - Single-shop cart and Cash on Delivery checkout
 - Buyer order history, profile and notifications
+- Built-in buyer–seller chat that stays inside QAMVIO
 
 ## Supabase
 Both QAMVIO apps use the same existing Supabase project. The mobile apps use
@@ -50,6 +51,5 @@ See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for the latest read-only Supabase acc
 For QAMVIO project enquiries and support, contact the project owner:
 
 - **Email:** faisalsafi273@gmail.com
-- **WhatsApp:** +93 773 582 350
 
 These contact details are published with the owner's permission.
