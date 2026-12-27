@@ -1148,7 +1148,7 @@ class ProductCard extends StatelessWidget {
             color: Theme.of(context).colorScheme.surfaceContainerLow,
             child: image == null
               ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
-              : Image.network(image, fit: BoxFit.cover,
+              : Image.network(image, fit: BoxFit.cover, cacheWidth: 480, cacheHeight: 480,
                   errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined))),
             if (onSave != null)
               PositionedDirectional(top: 4, end: 4, child: IconButton.filledTonal(
@@ -1346,7 +1346,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                             behavior: HitTestBehavior.opaque,
                             onTap: () => enlarge(index),
                             child: Image.network(images[index]['url'].toString(),
-                              fit: BoxFit.contain,
+                              fit: BoxFit.contain, cacheWidth: 1200,
                               errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined)),
                           ),
                           PositionedDirectional(end: 8, bottom: 8,
@@ -1399,7 +1399,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                         borderRadius: BorderRadius.circular(9),
                         child: Image.network(
                           images[index]['url'].toString(),
-                          fit: BoxFit.cover,
+                          fit: BoxFit.cover, cacheWidth: 228, cacheHeight: 228,
                           errorBuilder: (_, __, ___) => const Icon(
                               Icons.image_not_supported_outlined),
                         ),
