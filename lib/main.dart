@@ -2487,10 +2487,75 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   late Future<Map<String, dynamic>?> profile;
 
+  late Future<bool> whatsappPreference;
+
   @override
   void initState() {
     super.initState();
     profile = loadProfile();
+    whatsappPreference = loadWhatsAppPreference();
+  }
+
+  Future<bool> loadWhatsAppPreference() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) return false;
+    final row = await supabase
+        .from('whatsapp_notification_preferences')
+        .select('enabled')
+        .eq('user_id', user.id)
+        .maybeSingle();
+    return row?['enabled'] == true;
+  }
+
+  Future<void> updateWhatsAppPreference(bool enabled) async {
+    final user = supabase.auth.currentUser;
+    if (user == null) return;
+    if (enabled) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('د WhatsApp خبرتیاوو اجازه'),
+          content: const Text(
+            'QAMVIO به ستاسو د فرمایش د تایید او حالت بدلون خبرتیاوې '
+            'ستاسو د حساب له ثبت شوې شمېرې سره په WhatsApp کې واستوي. '
+            'تاسو هر وخت دا اجازه بېرته بندولی شئ. د WhatsApp/Meta احتمالي '
+            'فیسونه د خدمت د فعالېدو پر مهال پلي کېدای شي.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('نه، مننه'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('اجازه ورکوم'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+    }
+    try {
+      await supabase.from('whatsapp_notification_preferences').upsert({
+        'user_id': user.id,
+        'enabled': enabled,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'user_id');
+      if (!mounted) return;
+      setState(() => whatsappPreference = Future.value(enabled));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(enabled
+              ? 'د WhatsApp خبرتیاوو اجازه ثبت شوه.'
+              : 'د WhatsApp خبرتیاوې بندې شوې.'),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تنظیمات ثبت نه شول. بیا هڅه وکړئ.')),
+      );
+    }
   }
 
   Future<Map<String, dynamic>?> loadProfile() async {
@@ -2585,6 +2650,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             Center(child: Text(data?['phone']?.toString() ?? user?.phone ?? '')),
+            const SizedBox(height: 8),
+            FutureBuilder<bool>(
+              future: whatsappPreference,
+              builder: (context, preference) {
+                final phone = data?['phone']?.toString() ?? user?.phone ?? '';
+                return Card(
+                  child: SwitchListTile.adaptive(
+                    secondary: const Icon(Icons.chat_outlined, color: Colors.green),
+                    title: const Text('د WhatsApp فرمایش خبرتیاوې'),
+                    subtitle: Text(phone.isEmpty
+                        ? 'لومړی خپل د ټیلیفون شمېره په حساب کې ثبت کړئ.'
+                        : 'د فرمایش تایید او د حالت بدلون خبرتیاوې. د خدمت تر فعالېدو وروسته به کار وکړي.'),
+                    value: preference.data ?? false,
+                    onChanged: preference.connectionState == ConnectionState.done &&
+                            !preference.hasError && phone.isNotEmpty
+                        ? updateWhatsAppPreference
+                        : null,
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () => editName(name),

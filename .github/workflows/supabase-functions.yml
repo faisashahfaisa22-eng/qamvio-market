@@ -8,6 +8,8 @@ on:
       - 'supabase/config.toml'
       - 'supabase/functions/qamvio-account-deletion/**'
       - 'supabase/functions/send-seller-push/**'
+      - 'supabase/functions/qamvio-whatsapp-send/**'
+      - 'supabase/functions/qamvio-whatsapp-send/**'
       - 'supabase/migrations/**'
       - '.github/workflows/supabase-functions.yml'
   push:
@@ -40,3 +42,5 @@ jobs:
 
       - name: Type-check Seller push notification function
         run: deno check supabase/functions/send-seller-push/index.ts
+      - name: Type-check WhatsApp Cloud API notification function
+        run: deno check supabase/functions/qamvio-whatsapp-send/index.ts
