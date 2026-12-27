@@ -174,7 +174,7 @@ jobs:
           sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           apksigner="$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$apksigner" || { echo "::error::Android apksigner was not found."; exit 1; }
-          for apk in seller_app/build/app/outputs/flutter-apk/*.apk; do
+          for apk in build/app/outputs/flutter-apk/*.apk; do
             "$apksigner" verify --verbose --print-certs "$apk"
           done
 
