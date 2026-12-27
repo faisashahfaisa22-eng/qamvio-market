@@ -2600,18 +2600,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     Text('د QAMVIO په اړه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                     SizedBox(height: 8),
-                    Text('د مرستې او اړیکې لپاره:'),
+                    Text('د مرستې لپاره Email وکاروئ. د مشتری او دوکاندار چیټ د اپلیکیشن دننه دی.'),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.email_outlined),
                       title: Text('Email'),
                       subtitle: SelectableText('faisalsafi273@gmail.com'),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.chat_outlined),
-                      title: Text('WhatsApp'),
-                      subtitle: SelectableText('+93 773 582 350'),
                     ),
                   ],
                 ),
