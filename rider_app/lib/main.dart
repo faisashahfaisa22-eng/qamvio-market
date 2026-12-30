@@ -1,5 +1,6 @@
 import 'rider_connection.dart';
 import 'location_tracker.dart';
+import 'live_map_panel.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'assigned_jobs.dart';
 import 'delivery_dialog.dart';
@@ -385,6 +386,7 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
         ),
       ] else ...[
         dispatchPanel(),
+        RiderLiveMapPanel(position: dispatch.confirmed, sharing: dispatch.deliveryId != null),
         MarketBanner(logo: 'assets/qamvio_rider.webp', title: 'د سپارلو چارې', icon: Icons.delivery_dining,
           subtitle: 'روان فرمایشونه: ${jobs.length}     موجود: ${visible.length}'),
         const SizedBox(height: 18),
