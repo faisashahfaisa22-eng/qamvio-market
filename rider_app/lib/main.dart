@@ -1,3 +1,5 @@
+import 'package:qamvio_ui/operations.dart';
+import 'package:flutter/services.dart' show SystemSound,SystemSoundType,HapticFeedback;
 import 'rider_connection.dart';
 import 'location_tracker.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
@@ -33,6 +35,7 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
   late final dispatch = RiderLocationTracker(db, dispatch: true);
   late final tracker = RiderLocationTracker(db);
   StreamSubscription<AuthState>? sessionEvents;
+  final signals=OrderSignals();
   Timer? polling;
   final dismissed = <String>{};
   String? error;
@@ -44,7 +47,9 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     dispatch.addListener(() { if (mounted) setState(() {}); });
     tracker.addListener(() { if (mounted) setState(() {}); });
+    signals.listen('rider',poll);
     sessionEvents = db.auth.onAuthStateChange.listen((event) {
+      if(mounted)signals.listen('rider',poll);
       if (mounted && event.session == null) {
         sessionVersion++;
         tracker.stop();
@@ -67,6 +72,7 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    signals.dispose();
     polling?.cancel();
     sessionEvents?.cancel();
     dispatch.dispose();
@@ -168,7 +174,12 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
         isOnline = presence['is_available'] == true;
         isBusyOnDelivery = presence['has_active_delivery'] == true;
         jobs = activeJobs(result, allowed);
-        offers = List<dynamic>.from(available as List);
+        final fresh=List<dynamic>.from(available as List);
+        if(fresh.any((o)=>!offers.any((old)=>old['order_id']==o['order_id']))){
+          SystemSound.play(SystemSoundType.alert);
+          HapticFeedback.heavyImpact();
+        }
+        offers=fresh;
       });
       if (!isOnline && !isBusyOnDelivery) await dispatch.stop();
       if (!jobs.any((j) => j['delivery_status'] == 'picked_up' &&
@@ -385,6 +396,7 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
         ),
       ] else ...[
         dispatchPanel(),
+        OperationsCard('rider','زما نغدې پیسې',key:ValueKey(db.auth.currentUser!.id)),
         MarketBanner(logo: 'assets/qamvio_rider.webp', title: 'د سپارلو چارې', icon: Icons.delivery_dining,
           subtitle: 'روان فرمایشونه: ${jobs.length}     موجود: ${visible.length}'),
         const SizedBox(height: 18),
@@ -464,9 +476,17 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
                 if ((job['buyer_phone'] ?? '').toString().isNotEmpty)
                   TextButton.icon(onPressed: busy ? null : () => run(() => callCustomer(job)),
                     icon: const Icon(Icons.phone_outlined), label: const Text('اړیکه')),
+                if(job['delivery_status']=='assigned')
+                  TextButton.icon(onPressed:busy?null:()=>run(()async{
+                    final shop=await marketOps('route',job['delivery_id']);
+                    if(shop==null || shop['lat']==null || shop['lng']==null)throw StateError('د دوکان ځای ثبت شوی نه دی.');
+                    await navigate(shop);
+                  }),icon:const Icon(Icons.storefront),label:const Text('دوکان ته لار')),
+                TextButton.icon(onPressed:busy?null:()=>reportProblem(context,job['order_id'],rider:true),
+                  icon:const Icon(Icons.report_outlined),label:const Text('د سپارلو ستونزه')),
                 if (job['lat'] != null && job['lng'] != null)
                   TextButton.icon(onPressed: busy ? null : () => run(() => navigate(job)),
-                    icon: const Icon(Icons.navigation_outlined), label: const Text('لارښوونه')),
+                    icon: const Icon(Icons.navigation_outlined), label: const Text('پېرودونکي ته لار')),
               ]),
               const SizedBox(height: 10),
               if (job['delivery_status'] == 'assigned')

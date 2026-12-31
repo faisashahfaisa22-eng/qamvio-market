@@ -5,6 +5,7 @@ version: 1.0.0
 environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:
+  supabase_flutter: ^2.8.4
   flutter:
     sdk: flutter
   shared_preferences: ^2.5.3

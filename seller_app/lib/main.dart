@@ -1,3 +1,5 @@
+import 'package:qamvio_ui/operations.dart';
+import 'package:flutter/services.dart' show SystemSound,SystemSoundType,HapticFeedback;
 import 'package:qamvio_chat/qamvio_chat.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
@@ -1077,31 +1079,8 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
 
   Future<Map<String, int>> loadSummary() async {
     final shopId = widget.shop['id'].toString();
-    final productRows = await supabase
-        .from('products')
-        .select('id,deleted_at')
-        .eq('shop_id', shopId);
-    final orderRows = await supabase
-        .from('orders')
-        .select('id,status,total')
-        .eq('shop_id', shopId);
-    final products = List<Map<String, dynamic>>.from(productRows)
-        .where((p) => p['deleted_at'] == null)
-        .length;
-    final orders = List<Map<String, dynamic>>.from(orderRows);
-    final openOrders = orders
-        .where((o) => !['delivered', 'cancelled', 'refunded']
-            .contains(o['status']))
-        .length;
-    final sales = orders
-        .where((o) => o['status'] == 'delivered')
-        .fold<int>(0, (sum, o) => sum + ((o['total'] as num?)?.toInt() ?? 0));
-    return {
-      'products': products,
-      'orders': orders.length,
-      'open': openOrders,
-      'sales': sales,
-    };
+    final report=await marketOps('summary',shopId) as Map;
+    return report.map<String,int>((k,v)=>MapEntry(k.toString(),(v as num).toInt()));
   }
 
   @override
@@ -1124,6 +1103,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            OperationsCard('seller','د پلور او موجودۍ راپور',target:widget.shop['id'].toString()),
             MarketBanner(title: widget.shop['name']?.toString() ?? 'زما دوکان',
               subtitle: 'خپل محصولات او فرمایشونه دلته اداره کړه.', icon: Icons.storefront_rounded),
             const SizedBox(height: 18),
@@ -1229,6 +1209,17 @@ class StatCard extends StatelessWidget {
   }
 }
 
+PreferredSizeWidget pageSearch(String hint,TextEditingController controller,int page,bool more,ValueChanged<int> load){
+  return PreferredSize(preferredSize:const Size.fromHeight(58),child:Padding(padding:const EdgeInsets.symmetric(horizontal:10),
+    child:Row(children:[
+      Expanded(child:TextField(controller:controller,textInputAction:TextInputAction.search,onSubmitted:(_)=>load(0),
+        decoration:InputDecoration(hintText:hint,isDense:true,suffixIcon:IconButton(icon:const Icon(Icons.search),onPressed:()=>load(0))))),
+      IconButton(tooltip:'مخکینی',onPressed:page>0?()=>load(page-1):null,icon:const Icon(Icons.arrow_back)),
+      Text('${page+1}'),
+      IconButton(tooltip:'بل',onPressed:more?()=>load(page+1):null,icon:const Icon(Icons.arrow_forward))
+    ])));
+}
+
 class SellerOrdersScreen extends StatefulWidget {
   const SellerOrdersScreen({super.key, required this.shop});
   final Map<String, dynamic> shop;
@@ -1239,23 +1230,73 @@ class SellerOrdersScreen extends StatefulWidget {
 
 class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   late Future<List<Map<String, dynamic>>> orders;
+  final signals=OrderSignals();
+  Timer? fallback;
+  String? newest;
+  bool checking=false;
+  Future<void> checkNew()async{
+    if(checking || !mounted)return;
+    checking=true;
+    try{
+      final first=await supabase.from('orders').select('id,status').eq('shop_id',widget.shop['id'].toString()).order('placed_at',ascending:false).limit(1);
+      if(!mounted)return;
+      final id=first.isEmpty?'':first.first['id'].toString();
+      if(newest!=null && id!=newest && first.isNotEmpty && first.first['status']=='placed'){
+        SystemSound.play(SystemSoundType.alert);
+        HapticFeedback.heavyImpact();
+      }
+      newest=id;
+      final future=loadOrders();
+      final seq=revision;
+      final rows=await future;
+      if(mounted && seq==revision)setState(()=>orders=Future.value(rows));
+    }catch(_){ /* Preserve visible orders on temporary connection loss. */ }
+    finally{checking=false;}
+  }
   String statusFilter = 'all';
 
+  final search=TextEditingController();
+  int page=0;
+  String term='';
+  bool more=false;
+  int revision=0;
+  void go(int n){
+    setState((){
+      page=n;
+      term=search.text.trim();
+      more=false;
+      orders=loadOrders();
+    });
+  }
+  List<Map<String,dynamic>> pageRows(List<Map<String,dynamic>> rows,int seq){
+    if(mounted && seq==revision)setState(()=>more=rows.length>50);
+    return rows.take(50).toList();
+  }
+  @override
+  void dispose(){ search.dispose(); signals.dispose(); fallback?.cancel(); super.dispose(); }
   @override
   void initState() {
     super.initState();
     orders = loadOrders();
+    signals.listen('seller-orders',checkNew);
+    fallback=Timer.periodic(const Duration(seconds:45),(_){
+      if(WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)checkNew();
+    });
   }
 
   Future<List<Map<String, dynamic>>> loadOrders() async {
-    final rows = await supabase
+    final seq=++revision;
+    var query = supabase
         .from('orders')
         .select(
             'id,order_no,buyer_name,status,total,subtotal,delivery_fee,placed_at,delivery_address_label,delivery_province,delivery_district,delivery_street,payment_method,payment_status,note,order_items(product_name,qty,unit_price,line_total)')
         .eq('shop_id', widget.shop['id'].toString())
-        .order('placed_at', ascending: false)
-        .limit(100);
-    return List<Map<String, dynamic>>.from(rows);
+        ;
+    if(term.isNotEmpty)query=query.ilike('order_no','%$term%');
+    if(statusFilter!='all')query=query.eq('status',statusFilter);
+    final rows=await query.order('placed_at',ascending:false).order('id').range(page*50,page*50+50);
+    if(seq==revision && page==0 && term.isEmpty && statusFilter=='all')newest??=rows.isEmpty?'':rows.first['id'].toString();
+    return pageRows(rows,seq);
   }
 
   Future<void> advanceOrder(Map<String, dynamic> order) async {
@@ -1306,7 +1347,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
       child: ChoiceChip(
         label: Text(label),
         selected: statusFilter == value,
-        onSelected: (_) => setState(() => statusFilter = value),
+        onSelected: (_) {statusFilter=value;go(0);},
       ),
     );
   }
@@ -1314,7 +1355,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('د مشتریانو فرمایشونه')),
+      appBar: AppBar(title: const Text('د مشتریانو فرمایشونه'),bottom:pageSearch('د فرمایش شمېره',search,page,more,go)),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: orders,
         builder: (context, snapshot) {
@@ -1325,9 +1366,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final rows = snapshot.data!;
-          if (rows.isEmpty) {
-            return const Center(child: Text('تر اوسه فرمایش نشته.'));
-          }
+
           final visibleRows = statusFilter == 'all'
               ? rows
               : rows.where((order) => order['status'] == statusFilter).toList();
@@ -1476,6 +1515,25 @@ class SellerProductsScreen extends StatefulWidget {
 class _SellerProductsScreenState extends State<SellerProductsScreen> {
   late Future<List<Map<String, dynamic>>> products;
 
+  final search=TextEditingController();
+  int page=0;
+  String term='';
+  bool more=false;
+  int revision=0;
+  void go(int n){
+    setState((){
+      page=n;
+      term=search.text.trim();
+      more=false;
+      products=loadProducts();
+    });
+  }
+  List<Map<String,dynamic>> pageRows(List<Map<String,dynamic>> rows,int seq){
+    if(mounted && seq==revision)setState(()=>more=rows.length>50);
+    return rows.take(50).toList();
+  }
+  @override
+  void dispose(){ search.dispose();  super.dispose(); }
   @override
   void initState() {
     super.initState();
@@ -1483,13 +1541,19 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
   }
 
   Future<List<Map<String, dynamic>>> loadProducts() async {
-    Future<List<Map<String,dynamic>>> request(bool offers) async => await supabase
+    final seq=++revision;
+    final offset=page*50;
+    final pattern=term;
+    Future<List<Map<String,dynamic>>> request(bool offers) async {
+      var query=supabase
         .from('products')
         .select(
             'id,name,description,unit,price,updated_at,${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,deleted_at,product_images(url,sort_order)')
         .eq('shop_id', widget.shop['id'].toString())
-        .order('updated_at', ascending: false)
-        .limit(100);
+        .isFilter('deleted_at',null);
+      if(pattern.isNotEmpty)query=query.ilike('name','%$pattern%');
+      return pageRows(await query.order('updated_at', ascending:false).order('id').range(offset,offset+50),seq);
+    }
     final List<Map<String, dynamic>> rows;
     try {
       rows = await request(true);
@@ -1645,7 +1709,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('زما محصولات')),
+      appBar: AppBar(title: const Text('زما محصولات'),bottom:pageSearch('د توکي نوم',search,page,more,go)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: addProduct,
         backgroundColor: Theme.of(context).colorScheme.primary,
@@ -1690,8 +1754,9 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                                 errorBuilder: (_, __, ___) =>
                                     const Icon(Icons.image_not_supported))),
                     title: Text(product['name'].toString()),
+                    isThreeLine:true,
                     subtitle: Text(
-                        '${product['price']} AFN • Stock: ${product['stock_qty']} • ${product['unit']} • ${listed ? 'په بازار کې' : 'پټ شوی'}'),
+                        '${product['price']} AFN • ${(product['stock_qty'] as num)<=5?'⚠ لږه موجودي':'موجودي'} ${product['stock_qty']} • ${product['unit']} • ${listed ? 'په بازار کې' : 'پټ شوی'}'),
                     trailing: PopupMenuButton<String>(
                       onSelected: (action) {
                         if (action == 'edit') editProduct(product);
@@ -2430,6 +2495,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
     final payouts = List<Map<String, dynamic>>.from(payoutRows);
     final transactions = List<Map<String, dynamic>>.from(transactionRows);
     return WalletSnapshot.fromRows(
+      reservedTotal: (await marketOps('reserved',shopId) as num).toInt(),
       balanceRow: balanceRow,
       payouts: payouts,
       transactions: transactions,

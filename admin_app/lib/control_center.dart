@@ -1,3 +1,4 @@
+import 'package:qamvio_ui/operations.dart';
 import 'package:qamvio_ui/qamvio_ui.dart' show MarketTitle;
 import 'package:qamvio_pin/qamvio_pin.dart';
 import 'dart:async';
@@ -65,6 +66,9 @@ class _HomeState extends State<ControlHome> {
       IconButton(onPressed:widget.logout,icon:const Icon(Icons.logout)),
     ]),
     body:ListView(padding:const EdgeInsets.all(14),children:[
+      const OperationsCard('admin','د پاملرنې وړ فرمایشونه او حسابونه'),
+      ExpansionTile(title:const Text('د شکایتونو اداره'),children:const [OperationsCard('issues','تر ټولو زاړه ۱۰۰ شکایتونه')]),
+      ExpansionTile(title:const Text('د سیمو راپور'),children:const [OperationsCard('zones','نن ثبت شوي / د بشپړو فرمایشونو ارزښت')]),
       FutureBuilder<dynamic>(future:summary,builder:(context,snap){
         if(snap.hasError) return retry(reload);
         if(!snap.hasData) return const LinearProgressIndicator();

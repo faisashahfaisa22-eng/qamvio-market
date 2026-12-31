@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:math' show Random;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:qamvio_ui/operations.dart';
 import 'widgets/buyer_controls.dart';
 import 'checkout_gps.dart';
 import 'package:qamvio_chat/qamvio_chat.dart';
@@ -953,6 +957,22 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) => Scaffold(
     bottomNavigationBar: BasketShortcut(open: widget.onCart ?? () => openCart(context)),
     appBar: AppBar(title: const MarketTitle('MARKET', logo: 'assets/qamvio_market.webp'), actions: [
+      IconButton(tooltip:'نږدې دوکانونه',icon:const Icon(Icons.near_me_outlined),onPressed:()async{
+        try{
+          final fix=await CheckoutGps.locate();
+          final shops=await marketOps('nearby',null,{'lat':fix.lat,'lng':fix.lng}) as List;
+          if(!context.mounted)return;
+          await showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(sheet)=>ListView(children:[
+            if(shops.isEmpty)const ListTile(title:Text('د ځای معلومات لرونکی دوکان ونه موندل شو.')),
+            for(final shop in shops)ListTile(leading:const Icon(Icons.storefront),title:Text(shop['name'].toString()),
+              subtitle:Text('${(shop["km"] as num).toStringAsFixed(1)} km • ${shop["available"]==true?"خلاص":"تړلی"}'
+                '${shop["prep"]==null?"":" • چمتو کول ${shop["prep"]} دقیقې"}'),
+              onTap:()=>Navigator.push(sheet,MaterialPageRoute<void>(builder:(_)=>NearbyCatalog(shop['id'],shop['name'])))),
+          ]));
+        }catch(_){
+          if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('د ځای اجازه او انټرنېټ وګوره.')));
+        }
+      }),
       const ChatInboxButton(),
       const AppearanceButton(),
       IconButton(tooltip: 'خبرتیاوې', onPressed: () => Navigator.of(context).push(
@@ -1655,6 +1675,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Future<void> placeOrder(List<Map<String, dynamic>> zones) async {
+    if (busy) return;
     final cart = context.read<CartStore>();
     if (cart.items.isEmpty) {
       setState(() => error = 'ټوکرۍ تشه ده.');
@@ -1695,38 +1716,41 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
       if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
           supabase.auth.currentUser?.id != user.id || cart.items.isEmpty) return;
-      final address = await supabase
-          .from('addresses')
-          .insert({
-            'user_id': user.id,
-            'label': label.text.trim().isEmpty ? null : label.text.trim(),
-            'province': zone['province'],
-            'district': zone['district'],
-            'street': street.text.trim(),
-            'lat': dropoff.lat,
-            'lng': dropoff.lng,
-            'zone_id': zone['id'],
-          })
-          .select('id')
-          .single();
-
-      final result = await supabase.rpc(
-        cart.items.any((item) => item.containsKey('regular_price'))
-          ? 'qm_place_quoted_order' : 'qm_place_order', params: {
-        'p_shop_id': cart.items.first['shop_id'].toString(),
-        'p_address_id': address['id'].toString(),
-        'p_items': cart.items
-            .map((item) => {
-                  'product_id': item['id'].toString(),
-                  'qty': item['qty'],
-                  'expected_price': item['price'],
-                })
-            .toList(),
-        'p_note': note.text.trim().isEmpty ? null : note.text.trim(),
-      });
-      final rows = List<Map<String, dynamic>>.from(result as List);
-      if (rows.isEmpty) throw Exception('Order confirmation was not returned.');
-      final order = rows.first;
+      const storage=FlutterSecureStorage();
+      final key='pending_checkout_${user.id}';
+      final items=cart.items.map((item)=><String,dynamic>{
+        'product_id':item['id'].toString(),'qty':item['qty'],'expected_price':item['price']
+      }).toList()..sort((a,b)=>a['product_id'].toString().compareTo(b['product_id'].toString()));
+      final shop=cart.items.first['shop_id'].toString();
+      final streetText=street.text.trim(), labelText=label.text.trim(), message=note.text.trim();
+      final intent=jsonEncode([shop,items,zone['id'],streetText,labelText,message]);
+      final raw=await storage.read(key:key);
+      final pending=raw==null?null:jsonDecode(raw) as Map<String,dynamic>;
+      if(pending!=null && pending['intent']!=intent){
+        final prior=await marketOps('receipt',pending['token'] as String);
+        await storage.delete(key:key);
+        if(mounted) setState(()=>error=prior['order_no']==null
+          ? 'ټوکرۍ بدله شوې. معلومات بیا وګوره او تایید یې کړه.'
+          : 'پخوانی فرمایش ${prior["order_no"]} ثبت شوی. د نوي فرمایش توکي بیا وګوره.');
+        return;
+      }
+      late final Map<String,dynamic> request;
+      if(pending!=null){
+        request=Map<String,dynamic>.from(pending['request'] as Map);
+      }else{
+        final address=await supabase.from('addresses').insert({
+          'user_id':user.id,'label':labelText.isEmpty?null:labelText,'province':zone['province'],
+          'district':zone['district'],'street':streetText,'lat':dropoff.lat,'lng':dropoff.lng,'zone_id':zone['id'],
+        }).select('id').single();
+        final random=Random.secure();
+        final token=List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
+        request={'token':token,'items':items,'address':address['id'],'note':message.isEmpty?null:message};
+        await storage.write(key:key,value:jsonEncode({'intent':intent,'token':token,'request':request}));
+      }
+      if(!mounted || supabase.auth.currentUser?.id!=user.id)return;
+      final order=await marketOps('checkout',shop,request);
+      await storage.delete(key:key);
+      if(!mounted || supabase.auth.currentUser?.id!=user.id)return;
       cart.clear();
 
       if (!mounted) return;
@@ -1752,7 +1776,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = e is PostgrestException && e.message == 'Price changed'
-        ? 'بیه بدله شوې ده. فرمایش ثبت نه شو. لېست تازه او توکي بیا ټوکرۍ ته زیات کړه.' : e.toString());
+        ? 'بیه بدله شوې ده. فرمایش ثبت نه شو. لېست تازه او توکي بیا ټوکرۍ ته زیات کړه.' : e is PostgrestException && e.message=='Shop closed' ? 'دوکان اوس تړلی دی.' : 'تایید ترلاسه نه شو. خپل فرمایشونه وګوره او هماغه غوښتنه بیا وازمویه.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1940,6 +1964,29 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
   late Future<List<Map<String, dynamic>>> orders;
   String statusFilter = 'all';
 
+  final signals=OrderSignals();
+  Future<void> reorder(List<Map<String,dynamic>> items) async {
+    final basket=context.read<CartStore>();
+    try{
+      if(basket.count!=0 || items.isEmpty)throw const FormatException();
+      final ids=items.map((e)=>e['product_id'] as String).toList();
+      final rows=await supabase.from('products').select('*,product_images(url,sort_order)')
+        .inFilter('id',ids).eq('is_listed',true).isFilter('deleted_at',null);
+      final copy=<Map<String,dynamic>>[];
+      for(final item in items){
+        final product=rows.singleWhere((p)=>p['id']==item['product_id']);
+        final qty=item['qty'] as num;
+        if(qty<=0 || qty!=qty.toInt() || qty>(product['stock_qty'] as num))throw const FormatException();
+        copy.add({...product,'qty':qty.toInt()});
+      }
+      if(!mounted || basket.count!=0)return;
+      basket.restoreOrder(copy);
+      openCart(context);
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+        basket.count>0?'لومړی اوسنۍ ټوکرۍ تشه کړه.':'ټول توکي په پخواني مقدار ترلاسه نه شول.')));
+    }
+  }
   final reviewed = <String>{};
   Timer? timer;
   bool checking = false;
@@ -1949,6 +1996,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
   void initState() {
     super.initState();
     orders = loadOrders();
+    if(widget.loader==null) signals.listen('buyer',refreshOrders);
     timer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (widget.active && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent == true) refreshOrders();
@@ -1963,6 +2011,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
 
   @override
   void dispose() {
+    signals.dispose();
     timer?.cancel();
     super.dispose();
   }
@@ -1987,7 +2036,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
+          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_id,product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
         )
         .eq('buyer_id', user.id)
         .order('placed_at', ascending: false)
@@ -2202,6 +2251,10 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                     ),
                     childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     children: [
+                      Wrap(children:[
+                        OutlinedButton.icon(onPressed:()=>reorder(items),icon:const Icon(Icons.replay),label:const Text('په اوسنۍ بیه بیا اخیستل')),
+                        TextButton(onPressed:()=>reportProblem(context,order['id']),child:const Text('شکایت')),
+                      ]),
                       if (status == 'delivered')
                         OutlinedButton.icon(
                           onPressed: reviewed.contains(order['id']) ? null : () => review(order['id'].toString()),
@@ -2572,6 +2625,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final data = snap.data;
           final name = data?['full_name']?.toString() ?? '';
           return ListView(padding: const EdgeInsets.all(20), children: [
+            const OperationsCard('points','هر بشپړ فرمایش یو امتیاز لري'),
             const CircleAvatar(radius: 38, child: Icon(Icons.person, size: 38)),
             const SizedBox(height: 12),
             Center(
@@ -2633,4 +2687,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
   }
+}
+
+class NearbyCatalog extends StatefulWidget {
+  const NearbyCatalog(this.id,this.name,{super.key});
+  final String id,name;
+  @override
+  State<NearbyCatalog> createState()=>_NearbyState();
+}
+class _NearbyState extends State<NearbyCatalog>{
+  late final products=supabase.from('products').select('*,product_images(url,sort_order)')
+    .eq('shop_id',widget.id).eq('is_listed',true).isFilter('deleted_at',null).gte('stock_qty',1).order('updated_at',ascending:false);
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.name)),
+    body:FutureBuilder<List<Map<String,dynamic>>>(future:products,builder:(_,snap){
+      if(snap.hasError)return const Center(child:Text('معلومات ترلاسه نه شول'));
+      if(!snap.hasData)return const Center(child:CircularProgressIndicator());
+      final rows=snap.data!;
+      if(rows.isEmpty)return const Center(child:Text('اوس توکي نشته'));
+      return ListView.builder(itemCount:rows.length,itemBuilder:(_,i)=>ListTile(
+        title:Text(rows[i]['name'].toString()),trailing:Text('${rows[i]["price"]} AFN'),
+        onTap:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>ProductDetailsScreen(product:rows[i])))));
+    }));
 }

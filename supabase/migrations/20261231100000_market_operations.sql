@@ -51,6 +51,9 @@ begin
    from public.qm_place_quoted_order(target,(data->>'address')::uuid,data->'items',data->>'note') x;
    insert into qamvio_private.checkout_receipts values(uid,token_id,req,result);
    return result;
+ elsif op='receipt' and qamvio_private.has_role('buyer') then
+   perform pg_advisory_xact_lock(hashtextextended(uid::text||target::text,0));
+   return coalesce((select receipt from qamvio_private.checkout_receipts where buyer=uid and token=target),'{}'::jsonb);
  elsif op='nearby' then
    select coalesce(jsonb_agg(x order by x.km),'[]') into result from (
     select s.id,s.name,s.district,h.opens,h.closes,h.prep,
@@ -69,7 +72,12 @@ begin
     then raise exception 'Not your order'; end if;
    insert into qamvio_private.incidents(author,ticket,reason) values(uid,target,btrim(data->>'reason')) on conflict do nothing;
    return '{}'::jsonb;
- elsif op in ('seller','hours','reserved') and qamvio_private.has_role('seller') and exists(select from public.shops where id=target and owner_id=uid) then
+ elsif op in ('seller','hours','reserved','summary') and qamvio_private.has_role('seller') and exists(select from public.shops where id=target and owner_id=uid) then
+   if op='summary' then
+     return (select jsonb_build_object('products',(select count(*) from public.products where shop_id=target and deleted_at is null),
+       'orders',count(*),'open',count(*) filter(where status not in ('delivered','cancelled','refunded')),
+       'sales',coalesce(sum(subtotal) filter(where status='delivered'),0)) from public.orders where shop_id=target);
+   end if;
    if op='reserved' then return (select coalesce(sum(amount),0) from public.payouts where shop_id=target and status='requested'); end if;
    if op='hours' then
      insert into qamvio_private.hours values(target,(data->>'opens')::time,(data->>'closes')::time,(data->>'prep')::int)

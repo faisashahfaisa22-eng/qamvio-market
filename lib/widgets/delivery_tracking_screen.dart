@@ -101,7 +101,8 @@ class _DeliveryTrackingScreenState extends State<DeliveryTrackingScreen> {
       case 'live':
         title = 'رایډر په لاره کې دی';
         if (lat != null && lng != null && hasDest) {
-          subtitle = 'ستا له پتې ${formatDistance(distanceMeters(lat, lng, widget.destinationLat!, widget.destinationLng!))} لرې دی';
+          final minutes=(distanceMeters(lat,lng,widget.destinationLat!,widget.destinationLng!)/250).ceil()+3;
+          subtitle = 'اټکل شاوخوا $minutes دقیقې • ستا له پتې ${formatDistance(distanceMeters(lat, lng, widget.destinationLat!, widget.destinationLng!))} لرې دی';
         }
       case 'stale':
         title = 'د رایډر موقعیت ډېر وخت وروسته تازه شو';
