@@ -1,0 +1,57 @@
+-- Disposable Supabase CI database only. Roll back all fixtures and role changes.
+BEGIN;
+CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
+SELECT extensions.plan(1);
+DO $test$
+DECLARE
+  buyer uuid := gen_random_uuid();
+  rider uuid := gen_random_uuid();
+  admin_user uuid := gen_random_uuid();
+  seller uuid := gen_random_uuid();
+  zone uuid := gen_random_uuid();
+  shop uuid := gen_random_uuid();
+  ord uuid := gen_random_uuid();
+  delivery uuid := gen_random_uuid();
+  prod uuid := gen_random_uuid();
+  addr uuid := gen_random_uuid();
+  payload jsonb; receipt jsonb;
+  result text;
+BEGIN
+  INSERT INTO auth.users(id) VALUES (buyer),(rider),(admin_user),(seller);
+  INSERT INTO public.user_roles(user_id,role)
+    VALUES (rider,'rider'),(admin_user,'admin'),(seller,'seller');
+  INSERT INTO public.delivery_zones(id,name,province,district)
+    VALUES (zone,'Test','CI',zone::text);
+  INSERT INTO public.riders(user_id,zone_id,is_available,last_seen_at) VALUES (rider,zone,true,now());
+  INSERT INTO public.shops(id,owner_id,name,district,status,approved_by,approved_at)
+    VALUES (shop,seller,'Test shop',zone::text,'approved',admin_user,now());
+  INSERT INTO public.addresses(id,user_id,province,district,street,zone_id)
+    VALUES(addr,buyer,'CI',zone::text,'Test street',zone);
+  INSERT INTO public.products(id,shop_id,name,stock_qty,price)
+    VALUES(prod,shop,'Test offer',5,100);
+  if not qamvio_private.shop_open('22:00','03:00','01:00') or qamvio_private.shop_open('08:00','17:00','17:00') then raise exception 'Hours'; end if;
+  SET LOCAL ROLE authenticated;
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
+  payload:=jsonb_build_object('token',gen_random_uuid(),'address',addr,'items',jsonb_build_array(jsonb_build_object('product_id',prod,'qty',1,'expected_price',100)));
+  receipt:=public.qm_market_ops('checkout',shop,payload);
+  if receipt is distinct from public.qm_market_ops('checkout',shop,payload) or (select count(*) from public.orders where shop_id=shop)<>1 then raise exception 'Duplicate'; end if;
+  perform public.qm_market_ops('nearby',null,'{"lat":34,"lng":69}');
+  perform public.qm_market_ops('report',(receipt->>'order_id')::uuid,'{"reason":"Missing item"}');
+  begin
+   perform public.qm_market_ops('admin');
+   raise exception 'Unauthorized access';
+  exception when raise_exception then if sqlerrm<>'Operation not available' then raise; end if; end;
+  perform set_config('request.jwt.claim.sub',seller::text,true);
+  perform public.qm_market_ops('hours',shop,'{"opens":"08:00","closes":"18:00","prep":20}');
+  perform public.qm_market_ops('reserved',shop);
+  perform set_config('request.jwt.claim.sub',rider::text,true);
+  perform public.qm_market_ops('rider');
+  perform set_config('request.jwt.claim.sub',admin_user::text,true);
+  perform public.qm_market_ops('admin');
+  perform public.qm_market_ops('zones');
+  perform public.qm_market_ops('issues');
+  reset role;
+end $test$;
+select extensions.pass('market operations, roles, retry, schedule and reports');
+select * from extensions.finish();
+rollback;
