@@ -1,3 +1,4 @@
+import 'widgets/buyer_controls.dart';
 import 'checkout_gps.dart';
 import 'package:qamvio_chat/qamvio_chat.dart';
 import 'widgets/delivery_tracking_screen.dart';
@@ -680,12 +681,12 @@ class _MarketShellState extends State<MarketShell> {
     final count = context.watch<CartStore>().count;
     final pages = [
       HomeScreen(key: home, account: supabase.auth.currentUser!.id,
-        fetchProducts: fetchProducts, fetchCategories: fetchCategories),
+        fetchProducts: fetchProducts, fetchCategories: fetchCategories, onCart: () => setState(() => index = 2)),
       CategoriesScreen(onChoose: (id) {
         setState(() => index = 0);
         home.currentState?.selectCategory(id);
       }),
-      const CartScreen(),
+      CartScreen(onBrowse: () => setState(() => index = 0)),
       BuyerOrdersScreen(active: index == 3),
       const ProfileScreen(),
     ];
@@ -693,7 +694,13 @@ class _MarketShellState extends State<MarketShell> {
       body: IndexedStack(index: index, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (v) => setState(() => index = v),
+        onDestinationSelected: (v) {
+          FocusScope.of(context).unfocus();
+          if (v == 0 && index == 0) {
+            home.currentState?.scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+          }
+          setState(() => index = v);
+        },
         destinations: [
           const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'کور'),
           const NavigationDestination(icon: Icon(Icons.category_outlined), label: 'کټګورۍ'),
@@ -710,7 +717,8 @@ class _MarketShellState extends State<MarketShell> {
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.account, required this.fetchProducts,
-    required this.fetchCategories});
+    required this.fetchCategories, this.onCart});
+  final VoidCallback? onCart;
   final String account;
   final Future<List<Product>> Function(CatalogQuery, int) fetchProducts;
   final Future<List<Product>> Function() fetchCategories;
@@ -906,6 +914,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> reload({bool append = false}) async {
     debounce?.cancel();
+    if (!append && scroll.hasClients && scroll.offset > 0) scroll.jumpTo(0);
     final ticket = ++generation;
     final filters = CatalogQuery(search: search.text, category: category, deals: deals,
       available: available, order: order, saved: onlySaved ? saved : null);
@@ -942,6 +951,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    bottomNavigationBar: BasketShortcut(open: widget.onCart ?? () => openCart(context)),
     appBar: AppBar(title: const MarketTitle('MARKET', logo: 'assets/qamvio_market.webp'), actions: [
       const ChatInboxButton(),
       const AppearanceButton(),
@@ -950,10 +960,7 @@ class _HomeScreenState extends State<HomeScreen> {
         icon: const Icon(Icons.notifications_none)),
     ], bottom: PreferredSize(preferredSize: const Size.fromHeight(76),
       child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(gradient: LinearGradient(
-          colors: Theme.of(context).brightness == Brightness.dark
-            ? const [Color(0xff163d39), Color(0xff482e42)]
-            : const [Color(0xffffebd7), Color(0xffffc9e6)])),
+        color: Theme.of(context).scaffoldBackgroundColor,
         child: Row(children: [
           Expanded(child: TextField(controller: search, textInputAction: TextInputAction.search,
                 onChanged: (_) {
@@ -968,12 +975,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
                 onSubmitted: (_) { remember(); reload(); },
                 decoration: InputDecoration(prefixIcon: const Icon(Icons.search),
-                  hintText: 'محصول ولټوئ...', filled: true,
+                  hintText: 'د توکي نوم یا کوډ', filled: true,
                   fillColor: Theme.of(context).colorScheme.surface,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(40)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(40),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18),
                     borderSide: BorderSide(color: Theme.of(context).colorScheme.outline)),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(40),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18),
                     borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2)),
                   suffixIcon: search.text.isEmpty ? IconButton(
                     tooltip: 'وروستي لټونونه', icon: const Icon(Icons.history), onPressed: showHistory) : IconButton(
@@ -982,7 +989,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(width: 8),
           IconButton.filled(tooltip: 'د رسولو سیمې', onPressed: showAreas,
             style: IconButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.surface,
-              foregroundColor: Theme.of(context).colorScheme.onSurface, minimumSize: const Size.square(50)),
+              foregroundColor: Theme.of(context).colorScheme.primary, minimumSize: const Size.square(50)),
             icon: const Icon(Icons.location_on_outlined)),
         ])))),
     body: RefreshIndicator(
@@ -993,6 +1000,7 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       child: CustomScrollView(
         controller: scroll,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -1019,7 +1027,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               )),
               Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                FilterChip(label: const Text('یوازې موجود'), selected: available,
+                FilterChip(avatar: const Icon(Icons.check_circle_outline,size:18),label: const Text('یوازې موجود'), selected: available,
                   onSelected: (v) { available = v; reload(); }),
                 FilterChip(avatar: const Icon(Icons.favorite_outline, size: 18),
                   label: Text('زما خوښې (${saved.length})'), selected: onlySaved,
@@ -1059,6 +1067,9 @@ class _HomeScreenState extends State<HomeScreen> {
               Row(children: [
                 Expanded(child: Text(deals ? 'تخفیفونه' : onlySaved ? 'زما خوښې' : category != null || search.text.isNotEmpty
                   ? 'پایلې' : 'محصولات', style: Theme.of(context).textTheme.titleLarge)),
+                if (category != null || search.text.isNotEmpty || deals || onlySaved || available || order != PriceOrder.recent)
+                  IconButton(tooltip: 'ټول فلټرونه پاک کړه', icon: const Icon(Icons.filter_alt_off_outlined),
+                    onPressed: () => selectCategory(null)),
                 PopupMenuButton<PriceOrder>(
                   tooltip: 'ترتیب', initialValue: order,
                   onSelected: (v) { order = v; reload(); },
@@ -1073,8 +1084,8 @@ class _HomeScreenState extends State<HomeScreen> {
             sliver: SliverGrid.builder(
               itemCount: rows.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: (MediaQuery.sizeOf(context).width / 168).floor().clamp(1, 5).toInt(),
-                mainAxisExtent: 246 + MediaQuery.textScalerOf(context).scale(86),
+                crossAxisCount: (MediaQuery.sizeOf(context).width / 160).floor().clamp(1, 5).toInt(),
+                mainAxisExtent: 236 + MediaQuery.textScalerOf(context).scale(100),
                 crossAxisSpacing: 8, mainAxisSpacing: 6),
               itemBuilder: (_, i) {
                 final id = rows[i]['id'].toString();
@@ -1139,6 +1150,8 @@ class ProductCard extends StatelessWidget {
     final image = imgs is List && imgs.isNotEmpty ? imgs.first['url']?.toString() : null;
     final stock = (product['stock_qty'] as num?)?.toInt() ?? 0;
     return Card(
+      margin:const EdgeInsets.symmetric(vertical:4),
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: openDetails,
@@ -1148,7 +1161,7 @@ class ProductCard extends StatelessWidget {
             color: Theme.of(context).colorScheme.surfaceContainerLow,
             child: image == null
               ? Icon(Icons.shopping_bag_outlined, size: 48, color: Theme.of(context).colorScheme.primary)
-              : Image.network(image, fit: BoxFit.cover, cacheWidth: 480, cacheHeight: 480,
+              : Image.network(image, fit: BoxFit.contain, cacheWidth: 480,
                   errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined))),
             if (onSave != null)
               PositionedDirectional(top: 4, end: 4, child: IconButton.filledTonal(
@@ -1157,7 +1170,7 @@ class ProductCard extends StatelessWidget {
                 onPressed: onSave,
                 icon: Icon(saved ? Icons.favorite : Icons.favorite_border,
                   color: saved ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary))),
-            if (stock > 0 && product['regular_price'] is num)
+            if (stock > 0 && product['regular_price'] is num && product['regular_price'] > product['price'])
               PositionedDirectional(bottom: 6, start: 6, child: Material(
                 color: Theme.of(context).colorScheme.primary,
                 borderRadius: BorderRadius.circular(12),
@@ -1175,37 +1188,12 @@ class ProductCard extends StatelessWidget {
           Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
             child: Text(product['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w700))),
-          Padding(padding: const EdgeInsets.fromLTRB(8, 0, 12, 8),
-            child: Row(children: [
-              Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart,
-                child: Text('${product['price']} AFN', textDirection: TextDirection.ltr,
-                  style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w900)))),
-              IconButton.filled(
-                tooltip: stock <= 0 ? 'خلاص شوی' : 'ټوکرۍ ته زیات کړه',
-                onPressed: stock <= 0 ? null : () {
-                  addWithFeedback(context, product);
-                },
-                icon: Icon(stock <= 0 ? Icons.remove_shopping_cart_outlined : Icons.add_rounded)),
-            ])),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            child: TextButton(
-              onPressed: openDetails,
-              style: TextButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('تفصیل وګوره'),
-                  SizedBox(width: 6),
-                  Icon(Icons.arrow_forward_ios_rounded, size: 14),
-                ]),
-              ),
-            ),
-          ),
+          ProductActions(product:product,details:openDetails,add:(){
+            final error=context.read<CartStore>().tryAdd(product);
+            if(error!=null) {
+              ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(SnackBar(content:Text(error)));
+            }
+          }),
         ]),
       ),
     );
@@ -1541,12 +1529,18 @@ class CategoriesScreen extends StatelessWidget {
 }
 
 class CartScreen extends StatelessWidget {
-  const CartScreen({super.key});
+  const CartScreen({super.key,this.onBrowse});
+  final VoidCallback? onBrowse;
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('د پېرود ټوکرۍ')),
     body: Consumer<CartStore>(builder: (context, cart, _) {
-      if (cart.items.isEmpty) return const Center(child: Text('ټوکرۍ تشه ده'));
+      if (cart.items.isEmpty) return Center(child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Icon(Icons.shopping_bag_outlined,size:72,color:Theme.of(context).colorScheme.primary),
+        const SizedBox(height:16),Text('ټوکرۍ تشه ده',style:Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height:16),
+        FilledButton.icon(onPressed:onBrowse ?? () => Navigator.of(context).maybePop(),icon:const Icon(Icons.storefront_outlined),label:const Text('بازار ته لاړ شه')),
+      ])));
       return Column(children: [
         Expanded(child: ListView(padding: const EdgeInsets.all(12), children: cart.items.map((p) {
           final id = p['id'].toString();
@@ -1555,9 +1549,11 @@ class CartScreen extends StatelessWidget {
           final full = limit != null && qty >= limit;
           return Card(child: Padding(padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(p['name'].toString(), style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text("${p['price']} AFN × $qty", textDirection: TextDirection.ltr),
+              Row(children:[BasketPhoto(p),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(p['name'].toString(), style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 6),
+                Text("${p['price']} AFN × $qty", textDirection: TextDirection.ltr),
+              ]))]),
               Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1576,7 +1572,7 @@ class CartScreen extends StatelessWidget {
             ])));
         }).toList())),
         SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-          Text('ټولټال: ${cart.total} AFN', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          Text('د توکو بیه: ${cart.total} AFN', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
@@ -1585,7 +1581,7 @@ class CartScreen extends StatelessWidget {
                 MaterialPageRoute(builder: (_) => const CheckoutScreen()),
               ),
               icon: const Icon(Icons.lock_outline),
-              label: const Text('Checkout / فرمایش ثبت کړه'),
+              label: const Text('د رسولو پته او تادیه'),
             ),
           ),
         ]))),
@@ -1884,7 +1880,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               style: const TextStyle(
                                   fontSize: 11),
                             ),
-                          Text('Subtotal: ${cart.total} AFN'),
+                          Text('د توکو بیه: ${cart.total} AFN'),
                           Text('ټولټال: ${cart.total + (deliveryFee ?? 0)} AFN'),
                           const SizedBox(height: 4),
                           const Text('وروستی فیس به Backend د فرمایش پر مهال حسابوي.',
