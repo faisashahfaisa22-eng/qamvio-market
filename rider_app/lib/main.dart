@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:qamvio_ui/operations.dart';
 import 'package:flutter/services.dart' show SystemSound,SystemSoundType,HapticFeedback;
 import 'rider_connection.dart';
@@ -36,6 +38,27 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
   late final tracker = RiderLocationTracker(db);
   StreamSubscription<AuthState>? sessionEvents;
   final signals=OrderSignals();
+  static const secure=FlutterSecureStorage();
+  String? lastRoute;
+  Future<void> cacheRoute(String uid) async {
+    try{
+      final route=jobs.isEmpty?null:[jobs.first['order_no'],jobs.first['district'],jobs.first['street']].whereType<String>().join(' • ');
+      await secure.write(key:'route_$uid',value:route==null?null:jsonEncode([DateTime.now().millisecondsSinceEpoch,route]));
+    }catch(_){ /* A cache failure must not interrupt a delivery. */ }
+  }
+  Future<void> offlineRoute() async {
+    final uid=db.auth.currentUser?.id;
+    if(uid==null)return;
+    try{
+      final raw=await secure.read(key:'route_$uid');
+      if(raw==null)return;
+      final row=jsonDecode(raw) as List;
+      final age=DateTime.now().millisecondsSinceEpoch-(row.first as int);
+      if(mounted && connectionLost && db.auth.currentUser?.id==uid && age>=0 && age<3600000){
+        setState(()=>lastRoute=row.last.toString());
+      }
+    }catch(_){ /* No readable cached route. */ }
+  }
   Timer? polling;
   final dismissed = <String>{};
   String? error;
@@ -51,6 +74,7 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
     sessionEvents = db.auth.onAuthStateChange.listen((event) {
       if(mounted)signals.listen('rider',poll);
       if (mounted && event.session == null) {
+        lastRoute=null;
         sessionVersion++;
         tracker.stop();
         dispatch.stop();
@@ -96,6 +120,7 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
   }
 
   void showConnectionIssue() {
+    offlineRoute();
     if (!mounted) return;
     setState(() {
       connectionLost = db.auth.currentSession != null;
@@ -181,6 +206,9 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
         }
         offers=fresh;
       });
+      lastRoute=null;
+      await cacheRoute(uid);
+      if(!mounted || db.auth.currentUser?.id!=uid)return;
       if (!isOnline && !isBusyOnDelivery) await dispatch.stop();
       if (!jobs.any((j) => j['delivery_status'] == 'picked_up' &&
           j['delivery_id'] == tracker.deliveryId)) await tracker.stop();
@@ -362,8 +390,11 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
             actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بېرته'))],
           ));
         }),
-      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await dispatch.stop(); await tracker.stop(); await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
+      if (signedIn) IconButton(onPressed: busy ? null : () => run(() async { await dispatch.stop(); await tracker.stop(); try{await secure.delete(key:'route_${db.auth.currentUser?.id}');}catch(_){}
+        await db.auth.signOut(scope: SignOutScope.local); riderReady = false; needsApproval = false; jobs = []; offers = []; dismissed.clear(); }), icon: const Icon(Icons.logout))
     ]), body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
+      if(connectionLost && lastRoute!=null && jobs.isEmpty)
+        ListTile(title:const Text('پخوانۍ پته • تر تازه کېدو مخکې سپارنه مه کوه'),subtitle:Text(lastRoute!)),
       if (busy) const LinearProgressIndicator(),
       if (connectionLost)
         Card(child: ListTile(

@@ -2,6 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qamvio_seller/features/wallet/wallet_snapshot.dart';
 
 void main() {
+  test('Outstanding payouts outside the displayed page remain reserved',(){
+    final w=WalletSnapshot.fromRows(balanceRow:{'balance':300},payouts:const [],transactions:const [],reservedTotal:125);
+    expect(w.available,175);
+  });
   group('WalletSnapshot.fromRows', () {
     test('reserves only requested payouts and calculates available balance', () {
       final snapshot = WalletSnapshot.fromRows(

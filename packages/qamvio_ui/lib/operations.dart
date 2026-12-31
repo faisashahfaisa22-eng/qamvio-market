@@ -83,6 +83,29 @@ class _OperationsState extends State<OperationsCard>{
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('بدلون تایید نه شو. بیا هڅه وکړه.')));
     }
   }
+  Future<void> settings(bool rates) async {
+    final form=GlobalKey<FormState>();
+    final data=<String,dynamic>{};
+    final labels=rates?{'rider':'د رسولو له فیسه د ډرېور برخه ٪','discount':'د شرکت له خوا تخفیف ٪ (۰–۹۹)','points':'لږ تر لږه امتیازونه (۱ یا زیات)'}
+      :{'amount':widget.target==null?'د شرکت ټول نور لګښتونه (AFN)':'د پلورل شویو توکو بیه او نور لګښتونه (AFN)'};
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(rates?'د راتلونکو فرمایشونو نرخونه':'د نن ورځې ټول لګښتونه بدل کړه'),
+      content:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(rates)const Text('له ټاکلي حد وروسته تخفیف پر هر نوي فرمایش تطبیقېږي. امتیازونه نه کمېږي.'),
+        for(final entry in labels.entries)TextFormField(
+          keyboardType:TextInputType.number,decoration:InputDecoration(labelText:entry.value),
+          validator:(s){
+            final n=int.tryParse(s??'');
+            if(n==null || n<0 || (entry.key=='rider' && n>100) || (entry.key=='discount' && n>99) ||
+              (entry.key=='points' && (n<1||n>100000)))return 'سم عدد ولیکه';
+            data[entry.key]=n;
+            return null;
+          }),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لغوه')),
+        FilledButton(onPressed:(){if(form.currentState!.validate())Navigator.pop(ctx,true);},child:const Text('ثبت او تایید'))]));
+    if(mounted && ok==true)await change(rates?'rates':'costs',widget.target,data);
+  }
   Future<void> hours() async {
     final start=await showTimePicker(context:context,helpText:'د پرانیستلو وخت',initialTime:const TimeOfDay(hour:8,minute:0));
     if(!mounted||start==null)return;
@@ -115,6 +138,8 @@ class _OperationsState extends State<OperationsCard>{
         Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(children:[
           Expanded(child:Text(e.key.toString())),Flexible(child:Text(e.value.toString(),style:const TextStyle(fontWeight:FontWeight.bold)))]))]);
     }),
+    if(widget.op=='admin')OutlinedButton(onPressed:()=>settings(true),child:const Text('کمېشن او تخفیف وټاکه')),
+    if(widget.op=='profit')OutlinedButton(onPressed:()=>settings(false),child:const Text('ټول لګښتونه ثبت کړه')),
     if(widget.op=='seller')OutlinedButton.icon(onPressed:hours,icon:const Icon(Icons.schedule),label:const Text('وختونه بدل کړه')),
   ])));
 }

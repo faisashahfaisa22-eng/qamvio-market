@@ -29,15 +29,64 @@ end $$;
 revoke all on function qamvio_private.check_hours() from public,anon,authenticated;
 create trigger market_hours before insert on public.orders for each row execute function qamvio_private.check_hours();
 
+-- Percentages are inactive until explicitly configured. A new policy never reprices old orders.
+create table qamvio_private.market_rates(
+ id bigint generated always as identity primary key, changed_by uuid not null, changed_at timestamptz not null default now(),
+ rider_pct int not null check(rider_pct between 0 and 100), loyalty_pct int not null check(loyalty_pct between 0 and 99),
+ minimum_points int not null check(minimum_points between 1 and 100000));
+create table qamvio_private.daily_costs(
+ account uuid not null, business_day date not null, amount bigint not null check(amount>=0),
+ recorded_by uuid not null, recorded_at timestamptz not null default now(),primary key(account,business_day));
+create table qamvio_private.fees(
+ ticket uuid primary key references public.orders on delete cascade, rider_amount bigint check(rider_amount>=0));
+alter table qamvio_private.market_rates enable row level security;
+alter table qamvio_private.daily_costs enable row level security;
+alter table qamvio_private.fees enable row level security;
+revoke all on qamvio_private.market_rates,qamvio_private.daily_costs,qamvio_private.fees from public,anon,authenticated;
+create function qamvio_private.freeze_fee() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ insert into qamvio_private.fees(ticket,rider_amount)
+ select new.id,round(new.delivery_fee::numeric*rider_pct/100) from qamvio_private.market_rates order by id desc limit 1;
+ return new;
+end $$;
+revoke all on function qamvio_private.freeze_fee() from public,anon,authenticated;
+create trigger snapshot_fee after insert on public.orders for each row execute function qamvio_private.freeze_fee();
+
 create function qamvio_private.market_ops(op text,target uuid,data jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare
+ policy qamvio_private.market_rates; points bigint; saving bigint; account_id uuid; costs bigint; margin bigint;
  uid uuid:=auth.uid(); result jsonb; req jsonb; previous jsonb; token_id uuid;
  local_now timestamp:=now() at time zone 'Asia/Kabul';
  midnight timestamptz:=local_now::date::timestamp at time zone 'Asia/Kabul';
 begin
  if uid is null or qamvio_private.active_user() is not true then raise exception 'Sign in'; end if;
- if op='checkout' and qamvio_private.has_role('buyer') then
+ select * into policy from qamvio_private.market_rates order by id desc limit 1;
+ if op in ('points','checkout') then
+   select count(*) into points from public.orders where buyer_id=uid and status='delivered';
+ end if;
+ if op='rates' and qamvio_private.is_admin() then
+   insert into qamvio_private.market_rates(changed_by,rider_pct,loyalty_pct,minimum_points)
+   values(uid,(data->>'rider')::int,(data->>'discount')::int,(data->>'points')::int);
+   return '{}'::jsonb;
+ elsif op in ('profit','costs') then
+   if target is null and qamvio_private.is_admin() then
+     account_id:='00000000-0000-0000-0000-000000000000';
+     select case when count(*)=count(f.rider_amount) then coalesce(sum(o.delivery_fee+o.commission_amount-o.discount-f.rider_amount),0) end into margin
+     from public.orders o left join qamvio_private.fees f on f.ticket=o.id where o.status='delivered' and o.delivered_at>=midnight;
+   elsif qamvio_private.has_role('seller') and exists(select from public.shops where id=target and owner_id=uid) and target<>'00000000-0000-0000-0000-000000000000' then
+     account_id:=target;
+     select coalesce(sum(subtotal-commission_amount),0) into margin from public.orders where shop_id=target and status='delivered' and delivered_at>=midnight;
+   else raise exception 'Access denied'; end if;
+   if op='costs' then
+     insert into qamvio_private.daily_costs(account,business_day,amount,recorded_by)
+       values(account_id,local_now::date,(data->>'amount')::bigint,uid)
+       on conflict(account,business_day) do update set amount=excluded.amount,recorded_by=uid,recorded_at=now();
+   end if;
+   select amount into costs from qamvio_private.daily_costs where account=account_id and business_day=local_now::date;
+   return jsonb_build_object('ټول لګښتونه (AFN)',coalesce(costs::text,'نه دي ثبت شوي'),
+     'اټکلي خالصه ګټه (AFN)',coalesce((margin-costs)::text,'معلومات نیمګړي دي'));
+ elsif op='checkout' and qamvio_private.has_role('buyer') then
    token_id:=(data->>'token')::uuid;
    if token_id is null then raise exception 'Missing request ID'; end if;
    req:=jsonb_build_array(target,data->'items',data->'address',data->'note');
@@ -49,6 +98,17 @@ begin
    end if;
    select jsonb_build_object('order_id',x.order_id,'order_no',x.order_no,'total',x.total) into strict result
    from public.qm_place_quoted_order(target,(data->>'address')::uuid,data->'items',data->>'note') x;
+   -- Platform-funded loyalty tier, never debit the merchant wallet.
+   if points>=policy.minimum_points and policy.loyalty_pct>0 then
+     update public.orders set discount=floor(subtotal::numeric*policy.loyalty_pct/100),
+       total=total-floor(subtotal::numeric*policy.loyalty_pct/100)
+       where id=(result->>'order_id')::uuid and buyer_id=uid and status='placed' returning discount into strict saving;
+     update public.payments set amount=amount-saving where order_id=(result->>'order_id')::uuid and status='pending';
+     if not found then raise exception 'Missing payment'; end if;
+     update public.deliveries set cod_to_collect=cod_to_collect-saving where order_id=(result->>'order_id')::uuid and status='assigned';
+     if not found then raise exception 'Missing delivery'; end if;
+     result:=result||jsonb_build_object('total',(result->>'total')::bigint-saving,'discount',saving);
+   end if;
    insert into qamvio_private.checkout_receipts values(uid,token_id,req,result);
    return result;
  elsif op='receipt' and qamvio_private.has_role('buyer') then
@@ -65,7 +125,8 @@ begin
     order by km limit 30) x;
    return result;
  elsif op='points' and qamvio_private.has_role('buyer') then
-   return (select jsonb_build_object('د بشپړو فرمایشونو امتیازونه',count(*)) from public.orders where buyer_id=uid and status='delivered');
+   return jsonb_build_object('امتیازونه',points,'د تخفیف حد',coalesce(policy.minimum_points::text,'—'),
+   'اوسنی تخفیف ٪',case when points>=policy.minimum_points then policy.loyalty_pct else 0 end);
  elsif op='report' then
    if not exists(select from public.orders o where o.id=target and o.buyer_id=uid)
     and not exists(select from public.deliveries d where d.order_id=target and d.rider_id=uid and d.status in ('assigned','picked_up'))
@@ -93,7 +154,7 @@ begin
     from public.orders o join public.deliveries d on d.order_id=o.id where o.shop_id=target and o.status='delivered' and d.status='delivered'
     and d.delivered_at>=date_trunc('year',local_now) at time zone 'Asia/Kabul');
  elsif op='rider' and qamvio_private.has_role('rider') then
-   return (select jsonb_build_object('نن سپارنې',count(*) filter(where delivered_at>=midnight),
+   return (select jsonb_build_object('نن د ډرېور عاید (AFN)',(select case when count(*)=count(f.rider_amount) then coalesce(sum(f.rider_amount),0)::text else 'نرخ نه و ټاکل شوی' end from public.deliveries d left join qamvio_private.fees f on f.ticket=d.order_id where d.rider_id=uid and d.status='delivered' and d.delivered_at>=midnight),'نن سپارنې',count(*) filter(where delivered_at>=midnight),
    'نن راټولې نغدې (AFN)',coalesce(sum(cod_collected) filter(where delivered_at>=midnight),0),
    'د تصفیې لپاره (AFN)',coalesce(sum(cod_collected) filter(where settlement_id is null),0))
    from public.deliveries where rider_id=uid and status='delivered');
@@ -107,7 +168,7 @@ begin
    elsif op='issues' then
      return (select coalesce(jsonb_agg(x),'[]') from (select i.id,o.order_no,i.reason,i.reported from qamvio_private.incidents i join public.orders o on o.id=i.ticket where i.resolved is null order by i.reported limit 100)x);
    elsif op='admin' then
-     return (select jsonb_build_object('پرانیستي شکایتونه',(select count(*) from qamvio_private.incidents where resolved is null),
+     return (select jsonb_build_object('د ډرېور برخه ٪',coalesce(policy.rider_pct::text,'—'),'تخفیف ٪ / امتیازونه',coalesce(policy.loyalty_pct||' / '||policy.minimum_points,'—'),'پرانیستي شکایتونه',(select count(*) from qamvio_private.incidents where resolved is null),
      'له ۵ دقیقو راهیسې بې ځوابه',count(*) filter(where status='placed' and placed_at<now()-interval '5 minutes'),
      'تیار، بې ډرېوره',count(*) filter(where status='ready' and not exists(select from public.deliveries d where d.order_id=o.id and d.rider_id is not null)),
      'له یو ساعت زیات ځنډ',count(*) filter(where status in ('accepted','preparing','ready','out_for_delivery') and placed_at<now()-interval '1 hour'),

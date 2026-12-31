@@ -1103,6 +1103,7 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            OperationsCard('profit','د دوکان نننۍ ګټه',target:widget.shop['id'].toString()),
             OperationsCard('seller','د پلور او موجودۍ راپور',target:widget.shop['id'].toString()),
             MarketBanner(title: widget.shop['name']?.toString() ?? 'زما دوکان',
               subtitle: 'خپل محصولات او فرمایشونه دلته اداره کړه.', icon: Icons.storefront_rounded),

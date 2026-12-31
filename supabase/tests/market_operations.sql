@@ -42,15 +42,33 @@ BEGIN
    raise exception 'Unauthorized access';
   exception when raise_exception then if sqlerrm<>'Operation not available' then raise; end if; end;
   perform set_config('request.jwt.claim.sub',seller::text,true);
+  perform public.qm_market_ops('summary',shop);
+  perform public.qm_market_ops('costs',shop,'{"amount":50}');
   perform public.qm_market_ops('hours',shop,'{"opens":"08:00","closes":"18:00","prep":20}');
   perform public.qm_market_ops('reserved',shop);
   perform set_config('request.jwt.claim.sub',rider::text,true);
   perform public.qm_market_ops('rider');
   perform set_config('request.jwt.claim.sub',admin_user::text,true);
+  perform public.qm_market_ops('rates',null,'{"rider":70,"discount":5,"points":1}');
+  perform public.qm_market_ops('costs',null,'{"amount":10}');
   perform public.qm_market_ops('admin');
   perform public.qm_market_ops('zones');
   perform public.qm_market_ops('issues');
   reset role;
+  delete from qamvio_private.hours h where h.shop=(select o.shop_id from public.orders o where o.id=(receipt->>'order_id')::uuid);
+  update public.orders set status='delivered',delivered_at=now() where id=(receipt->>'order_id')::uuid;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
+  if public.qm_market_ops('receipt',(payload->>'token')::uuid) is distinct from receipt then raise exception 'Missing receipt'; end if;
+  payload:=payload||jsonb_build_object('token',gen_random_uuid());
+  receipt:=public.qm_market_ops('checkout',shop,payload);
+  reset role;
+  if (receipt->>'discount')::int is distinct from 5 or not exists(
+    select from public.orders o join public.payments p on p.order_id=o.id join public.deliveries d on d.order_id=o.id
+    join qamvio_private.fees f on f.ticket=o.id where o.id=(receipt->>'order_id')::uuid
+    and o.total=p.amount and o.total=d.cod_to_collect and o.total=o.subtotal+o.delivery_fee-5 and f.rider_amount=round(o.delivery_fee*0.7))
+  then raise exception 'Inconsistent fee, COD or loyalty discount'; end if;
+
 end $test$;
 select extensions.pass('market operations, roles, retry, schedule and reports');
 select * from extensions.finish();

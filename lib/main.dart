@@ -680,6 +680,34 @@ class MarketShell extends StatefulWidget {
 class _MarketShellState extends State<MarketShell> {
   int index = 0;
   final home = GlobalKey<_HomeScreenState>();
+  static const cache=FlutterSecureStorage();
+  late final CartStore savedBasket;
+  late final String cacheKey;
+  Future<void> writes=Future.value();
+  @override
+  void initState(){
+    super.initState();
+    cacheKey='basket_${supabase.auth.currentUser!.id}';
+    savedBasket=context.read<CartStore>();
+    savedBasket.addListener(persist);
+    restore();
+  }
+  Future<void> restore() async {
+    try{
+      final data=await cache.read(key:cacheKey);
+      if(!mounted || data==null || savedBasket.count>0 || cacheKey!='basket_${supabase.auth.currentUser?.id}')return;
+      savedBasket.restoreOrder(List<Map<String,dynamic>>.from(jsonDecode(data) as List));
+    }catch(_){ /* Keep the live basket usable when local storage is unavailable. */ }
+  }
+  void persist(){
+    final data=savedBasket.count==0?null:jsonEncode(savedBasket.items);
+    writes=writes.then((_)=>cache.write(key:cacheKey,value:data)).catchError((Object _){});
+  }
+  @override
+  void dispose(){
+    savedBasket.removeListener(persist);
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context) {
     final count = context.watch<CartStore>().count;
@@ -1749,8 +1777,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
       if(!mounted || supabase.auth.currentUser?.id!=user.id)return;
       final order=await marketOps('checkout',shop,request);
+      if(supabase.auth.currentUser?.id!=user.id)return;
       await storage.delete(key:key);
-      if(!mounted || supabase.auth.currentUser?.id!=user.id)return;
+      if(supabase.auth.currentUser?.id!=user.id)return;
       cart.clear();
 
       if (!mounted) return;
@@ -1762,7 +1791,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               color: Color(0xFF176B52), size: 52),
           title: const Text('فرمایش ثبت شو!'),
           content: Text(
-            'Order No: ${order['order_no']}\nټولټال: ${order['total']} AFN\nPayment: Cash on Delivery',
+            'د فرمایش شمېره: ${order['order_no']}\nتخفیف: ${order['discount']??0} AFN\nټولټال: ${order['total']} AFN\nPayment: Cash on Delivery',
             textAlign: TextAlign.center,
           ),
           actions: [
@@ -1794,8 +1823,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   Widget build(BuildContext context) {
     final cart = context.watch<CartStore>();
-    return Scaffold(
-      appBar: AppBar(title: const Text('Checkout')),
+    return PopScope(canPop:!busy,child:Scaffold(
+      appBar: AppBar(title: const Text('فرمایش تایید کړه')),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: zonesFuture,
         builder: (context, state) {
@@ -1905,7 +1934,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                   fontSize: 11),
                             ),
                           Text('د توکو بیه: ${cart.total} AFN'),
-                          Text('ټولټال: ${cart.total + (deliveryFee ?? 0)} AFN'),
+                          Text('له تخفیف مخکې: ${cart.total + (deliveryFee ?? 0)} AFN'),
+                          const OperationsCard('points','د وفادارۍ تخفیف'),
                           const SizedBox(height: 4),
                           const Text('وروستی فیس به Backend د فرمایش پر مهال حسابوي.',
                               style: TextStyle(fontSize: 11)),
@@ -1947,7 +1977,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           );
         },
       ),
-    );
+    ));
   }
 }
 

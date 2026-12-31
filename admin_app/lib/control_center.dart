@@ -66,6 +66,7 @@ class _HomeState extends State<ControlHome> {
       IconButton(onPressed:widget.logout,icon:const Icon(Icons.logout)),
     ]),
     body:ListView(padding:const EdgeInsets.all(14),children:[
+      const OperationsCard('profit','د شرکت نننۍ ګټه'),
       const OperationsCard('admin','د پاملرنې وړ فرمایشونه او حسابونه'),
       ExpansionTile(title:const Text('د شکایتونو اداره'),children:const [OperationsCard('issues','تر ټولو زاړه ۱۰۰ شکایتونه')]),
       ExpansionTile(title:const Text('د سیمو راپور'),children:const [OperationsCard('zones','نن ثبت شوي / د بشپړو فرمایشونو ارزښت')]),
