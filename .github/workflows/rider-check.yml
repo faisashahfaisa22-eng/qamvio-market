@@ -6,6 +6,8 @@ on:
       - 'packages/qamvio_ui/**'
       - '.github/workflows/rider-check.yml'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   analyze:
     runs-on: ubuntu-latest
@@ -14,6 +16,8 @@ jobs:
         working-directory: rider_app
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -24,8 +28,23 @@ jobs:
       - run: python3 -m unittest discover -s ../tool -p test_configure_android_location.py
       - run: python3 ../tool/configure_android_location.py android/app/src/main/AndroidManifest.xml
       - run: sed -i 's/android:label="qamvio_rider"/android:label="QAMVIO RIDER"/' android/app/src/main/AndroidManifest.xml
-      - run: flutter build apk --debug
+      - name: Prepare the Rider release manifest
+        run: |
+          manifest=android/app/src/main/AndroidManifest.xml
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$manifest"
+          sed -i '/<application/a\        android:allowBackup="false"' "$manifest"
+          grep -q 'applicationId = "com.qamvio.qamvio_rider"' android/app/build.gradle.kts
+      - name: Configure Android signing
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 ../tool/configure_android_signing.py "$PWD/android"
+      - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: qamvio-rider-debug-apk
-          path: rider_app/build/app/outputs/flutter-apk/app-debug.apk
+          name: qamvio-rider-release-apk
+          path: rider_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
