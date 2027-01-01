@@ -4,6 +4,11 @@ create table qamvio_private.order_contacts(
  ticket uuid primary key references public.orders(id) on delete cascade,
  recipient text not null check(length(recipient) between 2 and 80),
  phone text not null check(phone ~ '^[+]937[0-9]{8}$'));
+create table qamvio_private.delivery_estimates(
+ shop uuid primary key references public.shops(id) on delete cascade,
+ minutes integer not null check(minutes between 1 and 43200));
+alter table qamvio_private.delivery_estimates enable row level security;
+revoke all on qamvio_private.delivery_estimates from public,anon,authenticated;
 create table qamvio_private.phone_policy(singleton boolean primary key check(singleton),required boolean not null);
 insert into qamvio_private.phone_policy values(true,false);
 alter table qamvio_private.phone_policy enable row level security;
@@ -30,9 +35,25 @@ begin
  elsif op='configure' and qamvio_private.is_admin() then
    update qamvio_private.phone_policy set required=(data->>'otp')::boolean;
    return data;
+ elsif op='estimate' and qamvio_private.has_role('seller') and exists(
+   select from public.shops where id=target and owner_id=uid and status='approved') then
+   insert into qamvio_private.delivery_estimates values(target,(data->>'minutes')::int)
+    on conflict(shop) do update set minutes=excluded.minutes;
+   return data;
  elsif op='timing' then
-   return coalesce((select jsonb_build_object('prep',h.prep,'opens',h.opens,'closes',h.closes)
-   from qamvio_private.hours h where h.shop=target and qamvio_private.public_shop(target)),'{}'::jsonb);
+   return coalesce((select jsonb_build_object('prep',h.prep,'eta',e.minutes)
+   from public.shops s left join qamvio_private.hours h on h.shop=s.id
+   left join qamvio_private.delivery_estimates e on e.shop=s.id
+   where s.id=target and s.status='approved' and qamvio_private.public_shop(s.id)),'{}'::jsonb);
+ elsif op='shops' then
+   return coalesce((select jsonb_object_agg(s.id,jsonb_build_object('name',s.name,'eta',e.minutes,
+     'rating',(select round(avg(r.rating),1) from public.reviews r where r.shop_id=s.id and r.is_visible)))
+    from public.shops s left join qamvio_private.delivery_estimates e on e.shop=s.id
+    where s.id in (select value::uuid from jsonb_array_elements_text(data->'ids') limit 100)
+     and s.status='approved' and qamvio_private.public_shop(s.id)),'{}'::jsonb);
+ elsif op='returns' then
+   return coalesce((select jsonb_agg(jsonb_build_object('amount',r.amount,'status',r.status) order by r.requested_at desc)
+    from public.refunds r join public.orders o on o.id=r.order_id where o.buyer_id=uid and o.id=target),'[]'::jsonb);
  elsif op='contact' and qamvio_private.has_role('seller') then
    return coalesce((select jsonb_build_object('phone',c.phone,'recipient',c.recipient)
    from qamvio_private.order_contacts c join public.orders o on c.ticket=o.id join public.shops s on o.shop_id=s.id

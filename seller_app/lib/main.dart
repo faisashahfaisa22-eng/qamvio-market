@@ -1105,6 +1105,19 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
           children: [
             OperationsCard('profit','د دوکان نننۍ ګټه',target:widget.shop['id'].toString()),
             OperationsCard('seller','د پلور او موجودۍ راپور',target:widget.shop['id'].toString()),
+            OutlinedButton.icon(icon:const Icon(Icons.schedule),label:const Text('د رسولو اټکلی وخت وټاکه'),onPressed:()async{
+              int? value;
+              final minutes=await showDialog<int>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+               title:const Text('تر پېرودونکي پورې ټول وخت'),
+               content:TextField(keyboardType:TextInputType.number,onChanged:(v)=>update(()=>value=int.tryParse(v)),decoration:const InputDecoration(labelText:'دقیقې، له ۱ تر ۴۳۲۰۰')),
+               actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لغوه')),
+                 FilledButton(onPressed:(value??0)<1||value!>43200?null:()=>Navigator.pop(ctx,value),child:const Text('ثبت'))])));
+              if(minutes==null||!mounted)return;
+              var result='اټکلی وخت ثبت شو.';
+              try{await supabase.rpc('qm_purchase',params:{'op':'estimate','target':widget.shop['id'],'data':{'minutes':minutes}});}
+              catch(_){result='وخت ثبت نه شو.';}
+              if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(result)));
+            }),
             MarketBanner(title: widget.shop['name']?.toString() ?? 'زما دوکان',
               subtitle: 'خپل محصولات او فرمایشونه دلته اداره کړه.', icon: Icons.storefront_rounded),
             const SizedBox(height: 18),
@@ -1338,7 +1351,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   String nextText(String status) => switch (status) {
         'placed' => 'فرمایش ومنه',
         'accepted' => 'چمتو کول پیل کړه',
-        'preparing' => 'Ready وټاکه',
+        'preparing' => 'چمتو وټاکه',
         _ => '',
       };
 
@@ -1894,13 +1907,16 @@ class _EditProductDialogState extends State<EditProductDialog> {
       error = null;
     });
     try {
+      if(isListed && (description.text.trim().length<10 || existingImages.length+additionalImages.length<3)){
+        setState(()=>error='د خپرولو لپاره پښتو تفصیل او درې انځورونه اړین دي.');return;
+      }
       await supabase.from('products').update({
         'name': name.text.trim(),
         'description': description.text.trim(),
         'price': int.parse(price.text.trim()),
         'unit': unit,
         'weight_kg': double.parse(weight.text.trim()),
-        'is_listed': isListed,
+        'is_listed': isListed && existingImages.length>=3,
       }).eq('id', widget.product['id'].toString())
         .eq('shop_id', widget.shopId);
 
@@ -1939,6 +1955,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
         } catch (_) {
           failedImageUploads++;
         }
+      }
+      if(isListed && existingImages.length<3 && existingImages.length+additionalImages.length-failedImageUploads>=3){
+        await supabase.from('products').update({'is_listed':true}).eq('id',widget.product['id'].toString());
       }
       if (failedImageUploads > 0 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -2386,12 +2405,12 @@ class _AddProductDialogState extends State<AddProductDialog> {
                   onPressed: busy ? null : chooseImages,
                   icon: const Icon(Icons.add_photo_alternate_outlined),
                   label: Text(images.isEmpty
-                      ? 'تر ۶ پورې د محصول انځورونه انتخاب کړه'
+                      ? 'له ۳ تر ۵ انځورونه غوره کړه'
                       : '${images.length} انځورونه انتخاب شوي'),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'یو اصلي انځور او تر پنځو نورو انځورونو پورې اضافه کولای شې.',
+                  'مخ، شا او د اندازې روښانه انځورونه ورزیات کړه.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12),
                 ),

@@ -53,6 +53,9 @@ BEGIN
   exception when raise_exception then if sqlerrm<>'Operation not available' then raise; end if; end;
   perform set_config('request.jwt.claim.sub',seller::text,true);
   if public.qm_purchase('contact',(receipt->>'order_id')::uuid,'{}')->>'phone' is distinct from '+93700000000' then raise exception 'Seller contact'; end if;
+  perform public.qm_purchase('estimate',shop,'{"minutes":45}');
+  perform public.qm_purchase('shops',null,jsonb_build_object('ids',jsonb_build_array(shop)));
+  perform public.qm_purchase('timing',shop,'{}');
   perform public.qm_market_ops('summary',shop);
   perform public.qm_market_ops('costs',shop,'{"amount":50}');
   perform public.qm_market_ops('hours',shop,'{"opens":"08:00","closes":"18:00","prep":20}');
@@ -72,7 +75,17 @@ BEGIN
   perform set_config('request.jwt.claim.sub',buyer::text,true);
   if public.qm_market_ops('receipt',(payload->>'token')::uuid) is distinct from receipt then raise exception 'Missing receipt'; end if;
   payload:=payload||jsonb_build_object('token',gen_random_uuid());
-  receipt:=public.qm_market_ops('checkout',shop,payload);
+  perform set_config('request.jwt.claim.sub',admin_user::text,true);
+  perform public.qm_purchase('configure',null,'{"otp":true}');
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
+  begin
+    perform public.qm_purchase('checkout',shop,payload);
+    raise exception 'OTP bypass';
+  exception when raise_exception then if sqlerrm<>'Verify phone' then raise; end if; end;
+  perform set_config('request.jwt.claim.sub',admin_user::text,true);
+  perform public.qm_purchase('configure',null,'{"otp":false}');
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
+  receipt:=public.qm_purchase('checkout',shop,payload||'{"total":115}'::jsonb);
   reset role;
   if (receipt->>'discount')::int is distinct from 5 or not exists(
     select from public.orders o join public.payments p on p.order_id=o.id join public.deliveries d on d.order_id=o.id
@@ -88,6 +101,7 @@ BEGIN
   perform public.qm_seller_update_order_status(ord,'ready');
   perform set_config('request.jwt.claim.sub',rider::text,true);
   delivery:=public.qm_rider_claim_job(ord);
+  if not exists(select from public.qm_rider_order_details_v2() z where z.order_id=ord and z.buyer_phone='+93700000000' and z.buyer_name='Test Buyer') then raise exception 'Rider contact'; end if;
   perform public.qm_rider_update_delivery(delivery,'picked_up');
   perform set_config('request.jwt.claim.sub',buyer::text,true);
   select otp into strict code from public.qm_buyer_get_delivery_otp(delivery);
@@ -105,6 +119,9 @@ BEGIN
     if sqlerrm<>'Refund exceeds the remaining refundable merchandise amount' then raise; end if;
   end;
   perform public.qm_buyer_request_refund((receipt->>'order_id')::uuid,95,'Full paid merchandise value');
+  if jsonb_array_length(public.qm_purchase('returns',ord,'{}'))<>1 then raise exception 'Return status'; end if;
+  perform set_config('request.jwt.claim.sub',seller::text,true);
+  if public.qm_purchase('contact',ord,'{}')<>'{}'::jsonb then raise exception 'Contact visible after delivery'; end if;
   reset role;
 end $test$;
 select extensions.pass('market operations, roles, retry, schedule and reports');

@@ -786,7 +786,13 @@ Future<List<Product>> fetchProducts(CatalogQuery filters, int offset) =>
           ? q.order('updated_at', ascending: false)
           : q.order('price', ascending: filters.order == PriceOrder.low)
               .order('updated_at', ascending: false);
-      return await sorted.order('id').range(start, end);
+      final rows=await sorted.order('id').range(start,end);
+      if(rows.isEmpty)return rows;
+      try{
+        final shops=await supabase.rpc('qm_purchase',params:{'op':'shops','target':null,'data':{'ids':rows.map((r)=>r['shop_id']).toSet().toList()}});
+        for(final row in rows){row['vendor']=shops[row['shop_id']];}
+      }catch(_){ /* The item page also loads seller information. */ }
+      return rows;
       }
       try {
         return await request(true);
@@ -1133,7 +1139,7 @@ class _HomeScreenState extends State<HomeScreen> {
               itemCount: rows.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: (MediaQuery.sizeOf(context).width / 160).floor().clamp(1, 5).toInt(),
-                mainAxisExtent: 236 + MediaQuery.textScalerOf(context).scale(100),
+                mainAxisExtent: 240 + MediaQuery.textScalerOf(context).scale(148),
                 crossAxisSpacing: 8, mainAxisSpacing: 6),
               itemBuilder: (_, i) {
                 final id = rows[i]['id'].toString();
@@ -1233,6 +1239,10 @@ class ProductCard extends StatelessWidget {
           Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
             child: Text(product['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w700))),
+          if(product['vendor']!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(product['vendor']['name'],maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
+            Text("${product['vendor']['rating']==null?'بې ارزونې':'★ ${product['vendor']['rating']}'}${product['vendor']['eta']==null?'':' · ${product['vendor']['eta']} دقیقې'}",maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
+          ])),
           ProductActions(product:product,details:openDetails,add:(){
             final error=context.read<CartStore>().tryAdd(product);
             if(error!=null) {
@@ -1716,6 +1726,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<List<Map<String,dynamic>>> loadCheckout()async{
     final info=await quoteInfo();
     pct=info['pct'];otp=info['otp'];
+    if(!mounted)return [];
     final u=supabase.auth.currentUser;
     if(u?.phoneConfirmedAt!=null)confirmed=afghanPhone(u?.phone??'');
     if(phone.text.isEmpty)phone.text=confirmed;
@@ -1904,7 +1915,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         future: zonesFuture,
         builder: (context, state) {
           if (state.hasError) {
-            return Center(child: Text('Delivery zones لوډ نه شول: ${state.error}'));
+            return Center(child:TextButton(onPressed:()=>setState(()=>zonesFuture=loadCheckout()),child:const Text('د رسولو سیمې بیا راواخله')));
           }
           if (!state.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -1924,7 +1935,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
                 SizedBox(height: 10),
                 Text(
-                  'Admin باید لومړی د ولایتونو او ولسوالیو Delivery Zones، فیس او Minimum Order ثبت کړي. تر هغې فرمایش نه شي ثبتېدای.',
+                  'د رسولو سیمې لا نه دي ثبت شوې. وروسته بیا هڅه وکړه.',
                   textAlign: TextAlign.center,
                 ),
               ],
@@ -1948,7 +1959,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   isExpanded:true,
                   hint:const Text('ولایت غوره کړه'),
                   value: zone==null?null:selectedZoneId,
-                  decoration: const InputDecoration(labelText: 'ولایت / ولسوالي'),
+                  decoration: const InputDecoration(labelText: 'ولایت / ولسوالي',floatingLabelBehavior:FloatingLabelBehavior.always),
                   items: zones.map((z) => DropdownMenuItem<String>(
                     value: z['id'].toString(),
                     child: Text('${z['province']} — ${z['district']}'),
@@ -2354,7 +2365,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                   margin: const EdgeInsets.only(bottom: 12),
                   child: ExpansionTile(
                     key: PageStorageKey(order['id']),
-                    title: Text('Order ${order['order_no']}',
+                    title: Text('فرمایش ${order['order_no']}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
                       '${statusLabel(status)} • ${order['total']} AFN',
@@ -2475,7 +2486,15 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                           );
                         }),
                       const SizedBox(height: 8),
-                      if(status=='delivered')OutlinedButton.icon(onPressed:()=>requestReturn(order),icon:const Icon(Icons.assignment_return_outlined),label:const Text('د توکي او پیسو بېرته سپارل')),
+                      if(status=='delivered'||status=='refunded')TextButton(onPressed:()async{
+                        try{
+                          final rows=await supabase.rpc('qm_purchase',params:{'op':'returns','target':order['id'],'data':{}}) as List;
+                          if(!context.mounted)return;
+                          const names={'requested':'د ارزونې په تمه','approved':'منل شوې','rejected':'رد شوې','processed':'ورکړل شوې'};
+                          await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('د بېرته ورکړې غوښتنې'),content:SingleChildScrollView(child:Text(rows.isEmpty?'غوښتنه نشته':rows.map((r)=>"${r['amount']} AFN · ${names[r['status']]??'د ارزونې لاندې'}").join('\n'))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('بندول'))]));
+                        }catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('غوښتنې ترلاسه نه شوې')));}
+                      },child:const Text('د بېرته ورکړې حالت')),
+                      if(status=='delivered'&&paymentStatus=='paid')OutlinedButton.icon(onPressed:()=>requestReturn(order),icon:const Icon(Icons.assignment_return_outlined),label:const Text('د توکي او پیسو بېرته سپارل')),
                       if (status == 'placed' || status == 'accepted')
                         SizedBox(
                           width: double.infinity,

@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 typedef Product = Map<String, dynamic>;
 
 enum PriceOrder {
-  recent('تازه شوي'), low('ارزانه لومړی'), high('ګران لومړی');
+  recent('تر ټولو نوي'), low('ارزانه لومړی'), high('ګران لومړی');
   const PriceOrder(this.label);
   final String label;
 }

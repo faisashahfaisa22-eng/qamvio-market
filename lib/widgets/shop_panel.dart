@@ -20,7 +20,7 @@ class _ShopPanelState extends State<ShopPanel> {
       final comments = await db.from('reviews').select('rating,comment,created_at')
           .eq('shop_id', widget.shopId).eq('is_visible', true)
           .order('created_at', ascending: false).limit(50);
-      return {...shop, 'reviews': comments,'prep':timing['prep']};
+      return {...shop, 'reviews': comments,'prep':timing['prep'],'eta':timing['eta']};
     } catch (_) {
       return shop;
     }
@@ -45,7 +45,7 @@ class _ShopPanelState extends State<ShopPanel> {
             errorBuilder: (_, __, ___) => const Icon(Icons.storefront))
             : const Icon(Icons.storefront))),
         title: Text(data['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text("${data['district']}  ·  تایید شوی دوکان\n$rating\n${data['prep']==null?'د رسولو وخت له دوکان سره تایید کړه':'د چمتو کولو وخت ${data['prep']} دقیقې، د لارې وخت جلا دی'}"),
+        subtitle: Text("${data['district']}  ·  تایید شوی دوکان\n$rating\n${data['eta']!=null?'اټکلی رسولو وخت ${data['eta']} دقیقې':data['prep']==null?'د رسولو وخت له دوکان سره تایید کړه':'د چمتو کولو وخت ${data['prep']} دقیقې، د لارې وخت جلا دی'}"),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
