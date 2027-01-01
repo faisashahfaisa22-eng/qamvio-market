@@ -48,3 +48,40 @@ jobs:
           name: qamvio-rider-release-apk
           path: rider_app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+      - name: Build a separately installable Rider for side-by-side checks
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk ../rider-normal.apk
+          sed -i 's/applicationId = "com.qamvio.qamvio_rider"/applicationId = "com.qamvio.qamvio_rider.parallel"/' android/app/build.gradle.kts
+          grep -F 'applicationId = "com.qamvio.qamvio_rider.parallel"' android/app/build.gradle.kts
+          sed -i 's/android:label="QAMVIO RIDER"/android:label="QAMVIO RIDER 2"/;s/android:name=".MainActivity"/android:name="com.qamvio.qamvio_rider.MainActivity"/' android/app/src/main/AndroidManifest.xml
+          flutter build apk --release --build-name=0.4.6 --build-number=10 --dart-define=RIDER_PARALLEL=true
+          cp build/app/outputs/flutter-apk/app-release.apk ../rider-parallel.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs ../rider-parallel.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qamvio-rider-parallel-apk
+          path: rider-parallel.apk
+          if-no-files-found: error
+      - name: Install and open both versions on Android 34
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo setfacl -m "u:$(whoami):rw" /dev/kvm
+          sdkmanager "emulator" "system-images;android-34;google_apis;x86_64"
+          echo no | avdmanager create avd -n qamvio -k "system-images;android-34;google_apis;x86_64"
+          emulator -avd qamvio -no-audio -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim > ../emulator.log 2>&1 &
+          trap 'adb emu kill || true; tail -20 ../emulator.log' EXIT
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          adb install ../rider-normal.apk
+          adb install ../rider-parallel.apk
+          for app in com.qamvio.qamvio_rider com.qamvio.qamvio_rider.parallel; do
+            adb shell am start -W -n "$app/com.qamvio.qamvio_rider.MainActivity"
+            sleep 8
+            adb shell pidof "$app"
+            adb shell dumpsys activity activities | grep -F "$app/" | head -3 || true
+          done
+          adb shell pm list packages | grep com.qamvio

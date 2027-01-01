@@ -370,7 +370,7 @@ class _RiderHomeState extends State<RiderHome> with WidgetsBindingObserver {
     final signedIn = db.auth.currentSession != null;
     final visible = offers.where((o) => !dismissed.contains(o['order_id'].toString())).toList();
     final colors = Theme.of(context).colorScheme;
-    return Scaffold(appBar: AppBar(title: const MarketTitle('RIDER', logo: 'assets/qamvio_rider.webp'), actions: [
+    return Scaffold(appBar: AppBar(title: const MarketTitle(bool.fromEnvironment('RIDER_PARALLEL') ? 'RIDER 2' : 'RIDER', logo: 'assets/qamvio_rider.webp'), actions: [
       const AppearanceButton(),
       if (signedIn) IconButton(tooltip: 'خبرتیاوې', icon: const Icon(Icons.notifications_outlined),
         onPressed: () async {
