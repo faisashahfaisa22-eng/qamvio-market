@@ -15,7 +15,7 @@ DECLARE
   prod uuid := gen_random_uuid();
   addr uuid := gen_random_uuid();
   payload jsonb; receipt jsonb;
-  result text;
+  code text;
 BEGIN
   INSERT INTO auth.users(id) VALUES (buyer),(rider),(admin_user),(seller);
   INSERT INTO public.user_roles(user_id,role)
