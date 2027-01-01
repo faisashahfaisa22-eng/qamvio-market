@@ -1,3 +1,5 @@
+import 'package:qamvio_ui/operations.dart';
+import 'package:flutter/services.dart' show SystemSound,SystemSoundType,HapticFeedback;
 import 'package:qamvio_chat/qamvio_chat.dart';
 import 'package:qamvio_ui/qamvio_ui.dart';
 import 'dart:async';
@@ -1036,7 +1038,7 @@ class _SellerShellState extends State<SellerShell> {
     ];
     return Scaffold(
       body: IndexedStack(index: index, children: pages),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: NavigationBar(labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         selectedIndex: index,
         onDestinationSelected: (value) => setState(() => index = value),
         destinations: const [
@@ -1077,31 +1079,8 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
 
   Future<Map<String, int>> loadSummary() async {
     final shopId = widget.shop['id'].toString();
-    final productRows = await supabase
-        .from('products')
-        .select('id,deleted_at')
-        .eq('shop_id', shopId);
-    final orderRows = await supabase
-        .from('orders')
-        .select('id,status,total')
-        .eq('shop_id', shopId);
-    final products = List<Map<String, dynamic>>.from(productRows)
-        .where((p) => p['deleted_at'] == null)
-        .length;
-    final orders = List<Map<String, dynamic>>.from(orderRows);
-    final openOrders = orders
-        .where((o) => !['delivered', 'cancelled', 'refunded']
-            .contains(o['status']))
-        .length;
-    final sales = orders
-        .where((o) => o['status'] == 'delivered')
-        .fold<int>(0, (sum, o) => sum + ((o['total'] as num?)?.toInt() ?? 0));
-    return {
-      'products': products,
-      'orders': orders.length,
-      'open': openOrders,
-      'sales': sales,
-    };
+    final report=await marketOps('summary',shopId) as Map;
+    return report.map<String,int>((k,v)=>MapEntry(k.toString(),(v as num).toInt()));
   }
 
   @override
@@ -1124,6 +1103,21 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            OperationsCard('profit','د دوکان نننۍ ګټه',target:widget.shop['id'].toString()),
+            OperationsCard('seller','د پلور او موجودۍ راپور',target:widget.shop['id'].toString()),
+            OutlinedButton.icon(icon:const Icon(Icons.schedule),label:const Text('د رسولو اټکلی وخت وټاکه'),onPressed:()async{
+              int? value;
+              final minutes=await showDialog<int>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+               title:const Text('تر پېرودونکي پورې ټول وخت'),
+               content:TextField(keyboardType:TextInputType.number,onChanged:(v)=>update(()=>value=int.tryParse(v)),decoration:const InputDecoration(labelText:'دقیقې، له ۱ تر ۴۳۲۰۰')),
+               actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('لغوه')),
+                 FilledButton(onPressed:(value??0)<1||value!>43200?null:()=>Navigator.pop(ctx,value),child:const Text('ثبت'))])));
+              if(minutes==null||!mounted)return;
+              var result='اټکلی وخت ثبت شو.';
+              try{await supabase.rpc('qm_purchase',params:{'op':'estimate','target':widget.shop['id'],'data':{'minutes':minutes}});}
+              catch(_){result='وخت ثبت نه شو.';}
+              if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(result)));
+            }),
             MarketBanner(title: widget.shop['name']?.toString() ?? 'زما دوکان',
               subtitle: 'خپل محصولات او فرمایشونه دلته اداره کړه.', icon: Icons.storefront_rounded),
             const SizedBox(height: 18),
@@ -1183,9 +1177,9 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
             const Card(
               child: ListTile(
                 leading: Icon(Icons.info_outline, color: brandGreen),
-                title: Text('د فرمایش Status یوازې په ټاکلي ترتیب بدل کړه.'),
+                title: Text('د فرمایش حالت یوازې په ټاکلي ترتیب بدل کړه.'),
                 subtitle: Text(
-                    'Placed → Accepted → Preparing → Ready. وروسته Delivery د Rider له خوا کېږي.'),
+                    'نوی ← منل شوی ← د چمتو کېدو په حال کې ← چمتو. بیا یې رایډر رسوي.'),
               ),
             ),
           ],
@@ -1229,6 +1223,17 @@ class StatCard extends StatelessWidget {
   }
 }
 
+PreferredSizeWidget pageSearch(String hint,TextEditingController controller,int page,bool more,ValueChanged<int> load){
+  return PreferredSize(preferredSize:const Size.fromHeight(58),child:Padding(padding:const EdgeInsets.symmetric(horizontal:10),
+    child:Row(children:[
+      Expanded(child:TextField(controller:controller,textInputAction:TextInputAction.search,onSubmitted:(_)=>load(0),
+        decoration:InputDecoration(hintText:hint,isDense:true,suffixIcon:IconButton(icon:const Icon(Icons.search),onPressed:()=>load(0))))),
+      IconButton(tooltip:'مخکینی',onPressed:page>0?()=>load(page-1):null,icon:const Icon(Icons.arrow_back)),
+      Text('${page+1}'),
+      IconButton(tooltip:'بل',onPressed:more?()=>load(page+1):null,icon:const Icon(Icons.arrow_forward))
+    ])));
+}
+
 class SellerOrdersScreen extends StatefulWidget {
   const SellerOrdersScreen({super.key, required this.shop});
   final Map<String, dynamic> shop;
@@ -1239,23 +1244,73 @@ class SellerOrdersScreen extends StatefulWidget {
 
 class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   late Future<List<Map<String, dynamic>>> orders;
+  final signals=OrderSignals();
+  Timer? fallback;
+  String? newest;
+  bool checking=false;
+  Future<void> checkNew()async{
+    if(checking || !mounted)return;
+    checking=true;
+    try{
+      final first=await supabase.from('orders').select('id,status').eq('shop_id',widget.shop['id'].toString()).order('placed_at',ascending:false).limit(1);
+      if(!mounted)return;
+      final id=first.isEmpty?'':first.first['id'].toString();
+      if(newest!=null && id!=newest && first.isNotEmpty && first.first['status']=='placed'){
+        SystemSound.play(SystemSoundType.alert);
+        HapticFeedback.heavyImpact();
+      }
+      newest=id;
+      final future=loadOrders();
+      final seq=revision;
+      final rows=await future;
+      if(mounted && seq==revision)setState(()=>orders=Future.value(rows));
+    }catch(_){ /* Preserve visible orders on temporary connection loss. */ }
+    finally{checking=false;}
+  }
   String statusFilter = 'all';
 
+  final search=TextEditingController();
+  int page=0;
+  String term='';
+  bool more=false;
+  int revision=0;
+  void go(int n){
+    setState((){
+      page=n;
+      term=search.text.trim();
+      more=false;
+      orders=loadOrders();
+    });
+  }
+  List<Map<String,dynamic>> pageRows(List<Map<String,dynamic>> rows,int seq){
+    if(mounted && seq==revision)setState(()=>more=rows.length>50);
+    return rows.take(50).toList();
+  }
+  @override
+  void dispose(){ search.dispose(); signals.dispose(); fallback?.cancel(); super.dispose(); }
   @override
   void initState() {
     super.initState();
     orders = loadOrders();
+    signals.listen('seller-orders',checkNew);
+    fallback=Timer.periodic(const Duration(seconds:45),(_){
+      if(WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)checkNew();
+    });
   }
 
   Future<List<Map<String, dynamic>>> loadOrders() async {
-    final rows = await supabase
+    final seq=++revision;
+    var query = supabase
         .from('orders')
         .select(
             'id,order_no,buyer_name,status,total,subtotal,delivery_fee,placed_at,delivery_address_label,delivery_province,delivery_district,delivery_street,payment_method,payment_status,note,order_items(product_name,qty,unit_price,line_total)')
         .eq('shop_id', widget.shop['id'].toString())
-        .order('placed_at', ascending: false)
-        .limit(100);
-    return List<Map<String, dynamic>>.from(rows);
+        ;
+    if(term.isNotEmpty)query=query.ilike('order_no','%$term%');
+    if(statusFilter!='all')query=query.eq('status',statusFilter);
+    final rows=await query.order('placed_at',ascending:false).order('id').range(page*50,page*50+50);
+    if(seq==revision && page==0 && term.isEmpty && statusFilter=='all')newest??=rows.isEmpty?'':rows.first['id'].toString();
+    return pageRows(rows,seq);
   }
 
   Future<void> advanceOrder(Map<String, dynamic> order) async {
@@ -1296,7 +1351,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   String nextText(String status) => switch (status) {
         'placed' => 'فرمایش ومنه',
         'accepted' => 'چمتو کول پیل کړه',
-        'preparing' => 'Ready وټاکه',
+        'preparing' => 'چمتو وټاکه',
         _ => '',
       };
 
@@ -1306,7 +1361,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
       child: ChoiceChip(
         label: Text(label),
         selected: statusFilter == value,
-        onSelected: (_) => setState(() => statusFilter = value),
+        onSelected: (_) {statusFilter=value;go(0);},
       ),
     );
   }
@@ -1314,7 +1369,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('د مشتریانو فرمایشونه')),
+      appBar: AppBar(title: const Text('د مشتریانو فرمایشونه'),bottom:pageSearch('د فرمایش شمېره',search,page,more,go)),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: orders,
         builder: (context, snapshot) {
@@ -1325,9 +1380,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final rows = snapshot.data!;
-          if (rows.isEmpty) {
-            return const Center(child: Text('تر اوسه فرمایش نشته.'));
-          }
+
           final visibleRows = statusFilter == 'all'
               ? rows
               : rows.where((order) => order['status'] == statusFilter).toList();
@@ -1379,13 +1432,25 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
                   child: ExpansionTile(
-                    title: Text('Order ${order['order_no']}',
+                    title: Text("${order['buyer_name'] ?? 'پېرودونکی'} · ${order['order_no'].toString().split('').take(9).join()}", 
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
                         '${statusText(status)} • ${order['total']} AFN'),
                     childrenPadding:
                         const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     children: [
+                      SelectableText(order['order_no'].toString(),textDirection:TextDirection.ltr),
+                      if (['placed','accepted','preparing','ready','out_for_delivery'].contains(status))
+                        TextButton.icon(icon:const Icon(Icons.phone_outlined),label:const Text('د سپارلو لپاره اړیکه'),onPressed:() async {
+                          try{
+                            final info=await supabase.rpc('qm_purchase',params:{'op':'contact','target':order['id'],'data':{}});
+                            if(!context.mounted)return;
+                            await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+                              title:Text(info['recipient']??'شمېره نه ده ثبت شوې'),
+                              content:SelectableText(info['phone']??'—',textDirection:TextDirection.ltr),
+                              actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('بندول'))]));
+                          }catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('اړیکه ترلاسه نه شوه')));}
+                        }),
                       ...items.map((item) => ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
@@ -1476,6 +1541,25 @@ class SellerProductsScreen extends StatefulWidget {
 class _SellerProductsScreenState extends State<SellerProductsScreen> {
   late Future<List<Map<String, dynamic>>> products;
 
+  final search=TextEditingController();
+  int page=0;
+  String term='';
+  bool more=false;
+  int revision=0;
+  void go(int n){
+    setState((){
+      page=n;
+      term=search.text.trim();
+      more=false;
+      products=loadProducts();
+    });
+  }
+  List<Map<String,dynamic>> pageRows(List<Map<String,dynamic>> rows,int seq){
+    if(mounted && seq==revision)setState(()=>more=rows.length>50);
+    return rows.take(50).toList();
+  }
+  @override
+  void dispose(){ search.dispose();  super.dispose(); }
   @override
   void initState() {
     super.initState();
@@ -1483,13 +1567,19 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
   }
 
   Future<List<Map<String, dynamic>>> loadProducts() async {
-    Future<List<Map<String,dynamic>>> request(bool offers) async => await supabase
+    final seq=++revision;
+    final offset=page*50;
+    final pattern=term;
+    Future<List<Map<String,dynamic>>> request(bool offers) async {
+      var query=supabase
         .from('products')
         .select(
             'id,name,description,unit,price,updated_at,${offers ? 'regular_price,' : ''}stock_qty,weight_kg,is_listed,deleted_at,product_images(url,sort_order)')
         .eq('shop_id', widget.shop['id'].toString())
-        .order('updated_at', ascending: false)
-        .limit(100);
+        .isFilter('deleted_at',null);
+      if(pattern.isNotEmpty)query=query.ilike('name','%$pattern%');
+      return pageRows(await query.order('updated_at', ascending:false).order('id').range(offset,offset+50),seq);
+    }
     final List<Map<String, dynamic>> rows;
     try {
       rows = await request(true);
@@ -1645,7 +1735,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('زما محصولات')),
+      appBar: AppBar(title: const Text('زما محصولات'),bottom:pageSearch('د توکي نوم',search,page,more,go)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: addProduct,
         backgroundColor: Theme.of(context).colorScheme.primary,
@@ -1690,8 +1780,9 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                                 errorBuilder: (_, __, ___) =>
                                     const Icon(Icons.image_not_supported))),
                     title: Text(product['name'].toString()),
+                    isThreeLine:true,
                     subtitle: Text(
-                        '${product['price']} AFN • Stock: ${product['stock_qty']} • ${product['unit']} • ${listed ? 'په بازار کې' : 'پټ شوی'}'),
+                        '${product['price']} AFN • ${(product['stock_qty'] as num)<=5?'⚠ لږه موجودي':'موجودي'} ${product['stock_qty'].toString().replaceFirst(RegExp(r'\.0+$'),'')} • ${product['unit']=='piece'?'دانه':product['unit']} • ${listed ? 'په بازار کې' : 'پټ شوی'}'),
                     trailing: PopupMenuButton<String>(
                       onSelected: (action) {
                         if (action == 'edit') editProduct(product);
@@ -1778,7 +1869,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
   }
 
   Future<void> chooseAdditionalImages() async {
-    final remaining = 6 - existingImages.length - additionalImages.length;
+    final remaining = 5 - existingImages.length - additionalImages.length;
     if (remaining <= 0) return;
     final picked = await ImagePicker().pickMultiImage(
       imageQuality: 80,
@@ -1816,13 +1907,16 @@ class _EditProductDialogState extends State<EditProductDialog> {
       error = null;
     });
     try {
+      if(isListed && (description.text.trim().length<10 || existingImages.length+additionalImages.length<3)){
+        setState(()=>error='د خپرولو لپاره پښتو تفصیل او درې انځورونه اړین دي.');return;
+      }
       await supabase.from('products').update({
         'name': name.text.trim(),
         'description': description.text.trim(),
         'price': int.parse(price.text.trim()),
         'unit': unit,
         'weight_kg': double.parse(weight.text.trim()),
-        'is_listed': isListed,
+        'is_listed': isListed && existingImages.length>=3,
       }).eq('id', widget.product['id'].toString())
         .eq('shop_id', widget.shopId);
 
@@ -1861,6 +1955,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
         } catch (_) {
           failedImageUploads++;
         }
+      }
+      if(isListed && existingImages.length<3 && existingImages.length+additionalImages.length-failedImageUploads>=3){
+        await supabase.from('products').update({'is_listed':true}).eq('id',widget.product['id'].toString());
       }
       if (failedImageUploads > 0 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -1910,7 +2007,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   controller: description,
                   minLines: 2,
                   maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'تشریح'),
+                  decoration: const InputDecoration(labelText:'پښتو تفصیل',hintText:'اندازه، مواد، رنګ او د کوم ماډل لپاره دی؟',helperText:'۳ تر ۵ روښانه انځورونه ورزیات کړه. اصلي برانډ یوازې په ثبوت ولیکه.',helperMaxLines:3),
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
@@ -1931,7 +2028,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   value: unit,
                   decoration: const InputDecoration(labelText: 'واحد'),
                   items: const [
-                    DropdownMenuItem(value: 'piece', child: Text('Piece')),
+                    DropdownMenuItem(value: 'piece', child: Text('دانه')),
                     DropdownMenuItem(value: 'carton', child: Text('Carton')),
                     DropdownMenuItem(value: 'kg', child: Text('KG')),
                   ],
@@ -1966,7 +2063,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                       : chooseAdditionalImages,
                   icon: const Icon(Icons.add_photo_alternate_outlined),
                   label: Text(
-                    'نور انځورونه اضافه کړه (${existingImages.length + additionalImages.length}/6)',
+                    'نور انځورونه اضافه کړه (${existingImages.length + additionalImages.length}/5)',
                   ),
                 ),
                 if (existingImages.isNotEmpty || additionalImages.isNotEmpty)
@@ -2094,10 +2191,10 @@ class _AddProductDialogState extends State<AddProductDialog> {
       maxWidth: 1600,
     );
     if (picked.isNotEmpty && mounted) {
-      setState(() => images = picked.take(6).toList());
-      if (picked.length > 6) {
+      setState(() => images = picked.take(5).toList());
+      if (picked.length > 5) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('یوازې ۶ انځورونه انتخابېدای شي.'),
+          content: Text('یوازې ۵ انځورونه انتخابېدای شي.'),
         ));
       }
     }
@@ -2105,10 +2202,10 @@ class _AddProductDialogState extends State<AddProductDialog> {
 
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
+    if(images.length<3 || description.text.trim().length<10){
+      setState(()=>error='پښتو تفصیل او لږ تر لږه درې انځورونه اړین دي.');return;
+    }
+    setState(() {busy=true;error=null;});
     try {
       final inserted = await supabase
           .from('products')
@@ -2121,7 +2218,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
             'price': int.parse(price.text.trim()),
             'stock_qty': 0,
             'weight_kg': double.tryParse(weight.text.trim()) ?? 0,
-            'is_listed': true,
+            'is_listed': false,
           })
           .select('id')
           .single();
@@ -2171,6 +2268,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
         } catch (_) {
           failedImageUploads++;
         }
+      }
+      if(images.length-failedImageUploads>=3){
+        await supabase.from('products').update({'is_listed':true}).eq('id',productId);
       }
       if (failedImageUploads > 0 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -2223,7 +2323,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                   minLines: 2,
                   maxLines: 3,
                   decoration:
-                      const InputDecoration(labelText: 'تشریح (اختیاري)'),
+                      const InputDecoration(labelText:'پښتو تفصیل',hintText:'اندازه، مواد، رنګ او د کوم ماډل لپاره دی؟',helperText:'۳ تر ۵ روښانه انځورونه ورزیات کړه. اصلي برانډ یوازې په ثبوت ولیکه.',helperMaxLines:3),
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
@@ -2244,7 +2344,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                   value: unit,
                   decoration: const InputDecoration(labelText: 'واحد'),
                   items: const [
-                    DropdownMenuItem(value: 'piece', child: Text('Piece')),
+                    DropdownMenuItem(value: 'piece', child: Text('دانه')),
                     DropdownMenuItem(value: 'carton', child: Text('Carton')),
                     DropdownMenuItem(value: 'kg', child: Text('KG')),
                   ],
@@ -2305,12 +2405,12 @@ class _AddProductDialogState extends State<AddProductDialog> {
                   onPressed: busy ? null : chooseImages,
                   icon: const Icon(Icons.add_photo_alternate_outlined),
                   label: Text(images.isEmpty
-                      ? 'تر ۶ پورې د محصول انځورونه انتخاب کړه'
+                      ? 'له ۳ تر ۵ انځورونه غوره کړه'
                       : '${images.length} انځورونه انتخاب شوي'),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'یو اصلي انځور او تر پنځو نورو انځورونو پورې اضافه کولای شې.',
+                  'مخ، شا او د اندازې روښانه انځورونه ورزیات کړه.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12),
                 ),
@@ -2430,6 +2530,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
     final payouts = List<Map<String, dynamic>>.from(payoutRows);
     final transactions = List<Map<String, dynamic>>.from(transactionRows);
     return WalletSnapshot.fromRows(
+      reservedTotal: (await marketOps('reserved',shopId) as num).toInt(),
       balanceRow: balanceRow,
       payouts: payouts,
       transactions: transactions,
@@ -2483,7 +2584,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Seller Wallet')),
+      appBar: AppBar(title: const Text('د پلورونکي والټ')),
       body: FutureBuilder<WalletSnapshot>(
         future: snapshot,
         builder: (context, state) {
@@ -2491,7 +2592,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
             return Center(
                 child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text('Wallet لوډ نه شو: ${state.error}'),
+              child: Text('والټ خلاص نه شو: ${state.error}'),
             ));
           }
           if (!state.hasData) {
@@ -2509,7 +2610,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('د دوکان ټول Wallet Balance',
+                      const Text('د دوکان ټوله شتمني',
                           style: TextStyle(color: Colors.white70)),
                       const SizedBox(height: 8),
                       Text('${data.balance} AFN',
@@ -2528,7 +2629,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                           ),
                           Expanded(
                             child: _WalletAmount(
-                              label: 'Reserved',
+                              label: 'د ایستلو په تمه',
                               amount: data.reserved,
                             ),
                           ),
@@ -2537,6 +2638,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                     ],
                   ),
                 ),
+                if(data.reserved>0)const Text('د ایستلو غوښتنې تر پرېکړې پورې له شته پیسو بېلې ساتل کېږي. وخت د کابل دی.'),
                 const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
@@ -2577,12 +2679,12 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                           ),
                           title: Text('${p['amount']} AFN • ${p['method']}'),
                           subtitle: Text(
-                              '${payoutStatus(p['status'].toString())} • ${p['requested_at']}${p['note'] == null ? '' : '\n${p['note']}'}'),
+                              '${payoutStatus(p['status'].toString())} • ${kabulStamp(p['requested_at'])}${p['note'] == null ? '' : '\n${p['note']}'}'),
                           isThreeLine: p['note'] != null,
                         ),
                       )),
                 const SizedBox(height: 22),
-                const Text('Wallet Transactions',
+                const Text('د والټ راکړې ورکړې',
                     style:
                         TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
@@ -2607,7 +2709,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                         ),
                         title: Text(transactionLabel(t['type'].toString())),
                         subtitle: Text(
-                            '${t['description'] ?? ''} • ${t['created_at']}'),
+                            '${t['description'] ?? ''} • ${kabulStamp(t['created_at'])}'),
                         trailing: Text(
                           '${positive ? '+' : ''}${amount} AFN',
                           style: TextStyle(
@@ -2903,7 +3005,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
                               read ? FontWeight.normal : FontWeight.bold),
                     ),
                     subtitle: Text(
-                        '${item['body']}\n${item['created_at']}'),
+                        '${item['body']}\n${kabulStamp(item['created_at'])}'),
                     isThreeLine: true,
                     trailing: read
                         ? null
@@ -2980,7 +3082,7 @@ class SellerProfileScreen extends StatelessWidget {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.email_outlined),
-                    title: Text('Email'),
+                    title: Text('برېښنالیک'),
                     subtitle: SelectableText('faisalsafi273@gmail.com'),
                   ),
                 ],
@@ -3105,4 +3207,9 @@ class _OfferDialogState extends State<OfferDialog> {
       ],
     );
   }
+}
+
+String kabulStamp(Object? raw){
+ final dt=DateTime.tryParse(raw.toString())?.toUtc().add(const Duration(hours:4,minutes:30));
+ return dt==null?'—':'\u2066${dt.toIso8601String().substring(0,16).replaceFirst("T"," ")}\u2069';
 }

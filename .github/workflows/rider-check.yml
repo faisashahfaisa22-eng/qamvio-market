@@ -6,6 +6,8 @@ on:
       - 'packages/qamvio_ui/**'
       - '.github/workflows/rider-check.yml'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   analyze:
     runs-on: ubuntu-latest
@@ -14,6 +16,8 @@ jobs:
         working-directory: rider_app
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -24,8 +28,69 @@ jobs:
       - run: python3 -m unittest discover -s ../tool -p test_configure_android_location.py
       - run: python3 ../tool/configure_android_location.py android/app/src/main/AndroidManifest.xml
       - run: sed -i 's/android:label="qamvio_rider"/android:label="QAMVIO RIDER"/' android/app/src/main/AndroidManifest.xml
-      - run: flutter build apk --debug
+      - name: Prepare the Rider release manifest
+        run: |
+          manifest=android/app/src/main/AndroidManifest.xml
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$manifest"
+          sed -i '/<application/a\        android:allowBackup="false"' "$manifest"
+          grep -q 'applicationId = "com.qamvio.qamvio_rider"' android/app/build.gradle.kts
+      - name: Configure Android signing
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 ../tool/configure_android_signing.py "$PWD/android"
+      - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: qamvio-rider-debug-apk
-          path: rider_app/build/app/outputs/flutter-apk/app-debug.apk
+          name: qamvio-rider-release-apk
+          path: rider_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+      - name: Build a separately installable Rider for side-by-side checks
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk ../rider-normal.apk
+          sed -i 's/applicationId = "com.qamvio.qamvio_rider"/applicationId = "com.qamvio.qamvio_rider.parallel"/' android/app/build.gradle.kts
+          grep -F 'applicationId = "com.qamvio.qamvio_rider.parallel"' android/app/build.gradle.kts
+          sed -i 's/android:label="QAMVIO RIDER"/android:label="QAMVIO RIDER 2"/;s/android:name=".MainActivity"/android:name="com.qamvio.qamvio_rider.MainActivity"/' android/app/src/main/AndroidManifest.xml
+          flutter build apk --release --build-name=0.4.6 --build-number=10 --dart-define=RIDER_PARALLEL=true
+          cp build/app/outputs/flutter-apk/app-release.apk ../rider-parallel.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs ../rider-parallel.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qamvio-rider-parallel-apk
+          path: rider-parallel.apk
+          if-no-files-found: error
+      - name: Install and open both versions on Android 34
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo setfacl -m "u:$(whoami):rw" /dev/kvm
+          sdkmanager "emulator" "system-images;android-34;google_apis;x86_64"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -f -n qamvio -p "$ANDROID_AVD_HOME/qamvio.avd" -k "system-images;android-34;google_apis;x86_64"
+          if [ ! -f "$ANDROID_AVD_HOME/qamvio.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/qamvio.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/qamvio.ini"
+          fi
+          test -f "$ANDROID_AVD_HOME/qamvio.avd/config.ini"
+          emulator -list-avds
+          emulator -avd qamvio -no-audio -no-window -no-snapshot -gpu swiftshader -no-boot-anim > ../emulator.log 2>&1 &
+          trap 'adb emu kill || true; tail -20 ../emulator.log' EXIT
+          sleep 8
+          tail -10 ../emulator.log
+          timeout 100 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          adb install ../rider-normal.apk
+          adb install ../rider-parallel.apk
+          for app in com.qamvio.qamvio_rider com.qamvio.qamvio_rider.parallel; do
+            adb shell am start -W -n "$app/com.qamvio.qamvio_rider.MainActivity"
+            sleep 8
+            adb shell pidof "$app"
+            adb shell dumpsys activity activities | grep -F "$app/" | head -3 || true
+          done
+          adb shell pm list packages | grep com.qamvio

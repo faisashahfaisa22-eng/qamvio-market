@@ -57,6 +57,17 @@ class CartStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void restoreOrder(List<Map<String,dynamic>> rows) {
+    if(_items.isNotEmpty || rows.isEmpty || rows.any((row)=>row['shop_id']!=rows.first['shop_id'] ||
+       row['qty'] is! int || row['qty']<=0 || row['qty']>row['stock_qty'])) {
+      throw const FormatException('Invalid reorder');
+    }
+    for(final row in rows){
+      _items[row['id'].toString()]={...row};
+    }
+    notifyListeners();
+  }
+
   void clear() {
     _items.clear();
     notifyListeners();

@@ -9,12 +9,13 @@ class WalletSnapshot {
   });
 
   factory WalletSnapshot.fromRows({
+    int? reservedTotal,
     required Map<String, dynamic>? balanceRow,
     required List<Map<String, dynamic>> payouts,
     required List<Map<String, dynamic>> transactions,
   }) {
     final balance = (balanceRow?['balance'] as num?)?.toInt() ?? 0;
-    final reserved = payouts
+    final reserved = reservedTotal ?? payouts
         .where((payout) => payout['status'] == 'requested')
         .fold<int>(
           0,
