@@ -69,6 +69,17 @@ BEGIN
     and o.total=p.amount and o.total=d.cod_to_collect and o.total=o.subtotal+o.delivery_fee-5 and f.rider_amount=round(o.delivery_fee*0.7))
   then raise exception 'Inconsistent fee, COD or loyalty discount'; end if;
 
+  update public.orders set status='delivered',payment_status='paid',delivered_at=now() where id=(receipt->>'order_id')::uuid;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
+  begin
+    perform public.qm_buyer_request_refund((receipt->>'order_id')::uuid,96,'Above paid merchandise value');
+    raise exception 'Over-refund was allowed';
+  exception when raise_exception then
+    if sqlerrm<>'Refund exceeds the remaining refundable merchandise amount' then raise; end if;
+  end;
+  perform public.qm_buyer_request_refund((receipt->>'order_id')::uuid,95,'Full paid merchandise value');
+  reset role;
 end $test$;
 select extensions.pass('market operations, roles, retry, schedule and reports');
 select * from extensions.finish();

@@ -1,4 +1,129 @@
 begin;
+-- Keep the original total and subtotal checks and require exact percentage arithmetic.
+alter table public.orders
+ drop constraint orders_phase1_discount_zero,
+ add column loyalty_pct smallint not null default 0 check(loyalty_pct between 0 and 99),
+ add constraint orders_discount_formula check(discount=floor(subtotal::numeric*loyalty_pct/100));
+CREATE OR REPLACE FUNCTION qamvio_private.buyer_request_refund(
+  p_order_id uuid,
+  p_amount bigint,
+  p_reason text
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_order public.orders%ROWTYPE;
+  v_reserved bigint;
+  v_refund_id uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT qamvio_private.active_user() OR NOT qamvio_private.has_role('buyer') THEN
+    RAISE EXCEPTION 'Active buyer account required';
+  END IF;
+  IF p_amount IS NULL OR p_amount<=0 OR nullif(btrim(p_reason),'') IS NULL THEN
+    RAISE EXCEPTION 'A positive refund amount and reason are required';
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders
+  WHERE id=p_order_id AND buyer_id=auth.uid()
+  FOR UPDATE;
+  IF NOT FOUND OR v_order.status<>'delivered' OR v_order.payment_status<>'paid' THEN
+    RAISE EXCEPTION 'Only delivered and paid orders can be refunded';
+  END IF;
+
+  SELECT coalesce(sum(amount),0)::bigint INTO v_reserved
+  FROM public.refunds
+  WHERE order_id=p_order_id AND status IN ('requested','approved','processed');
+
+  IF p_amount > (v_order.subtotal-v_order.discount)-v_reserved THEN
+    RAISE EXCEPTION 'Refund exceeds the remaining refundable merchandise amount';
+  END IF;
+
+  INSERT INTO public.refunds(order_id,amount,reason,requested_by,status)
+  VALUES (p_order_id,p_amount,btrim(p_reason),auth.uid(),'requested')
+  RETURNING id INTO v_refund_id;
+
+  INSERT INTO public.notifications(user_id,title,body)
+  SELECT s.owner_id,'Refund requested','A buyer requested a refund for order '||v_order.order_no||'.'
+  FROM public.shops s WHERE s.id=v_order.shop_id;
+
+  RETURN v_refund_id;
+END;
+$$;
+CREATE OR REPLACE FUNCTION qamvio_private.admin_process_refund(
+  p_refund_id uuid,
+  p_action text,
+  p_note text DEFAULT NULL
+)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_refund public.refunds%ROWTYPE;
+  v_order public.orders%ROWTYPE;
+  v_balance bigint;
+  v_refunded bigint;
+  v_old jsonb;
+  v_new jsonb;
+BEGIN
+  IF NOT qamvio_private.is_admin() THEN RAISE EXCEPTION 'Administrator permission required'; END IF;
+  IF p_action NOT IN ('approve','reject','process') THEN RAISE EXCEPTION 'Action must be approve, reject or process'; END IF;
+
+  SELECT * INTO v_refund FROM public.refunds WHERE id=p_refund_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Refund request not found'; END IF;
+  SELECT * INTO v_order FROM public.orders WHERE id=v_refund.order_id FOR UPDATE;
+  PERFORM 1 FROM public.shops WHERE id=v_order.shop_id FOR UPDATE;
+  v_old := to_jsonb(v_refund);
+
+  IF p_action='approve' THEN
+    IF v_refund.status<>'requested' THEN RAISE EXCEPTION 'Only requested refunds can be approved'; END IF;
+    UPDATE public.refunds SET status='approved',processed_by=auth.uid(),note=coalesce(nullif(btrim(p_note),''),note)
+    WHERE id=p_refund_id;
+  ELSIF p_action='reject' THEN
+    IF v_refund.status NOT IN ('requested','approved') THEN RAISE EXCEPTION 'This refund can no longer be rejected'; END IF;
+    UPDATE public.refunds SET status='rejected',processed_by=auth.uid(),processed_at=now(),note=coalesce(nullif(btrim(p_note),''),note)
+    WHERE id=p_refund_id;
+  ELSE
+    IF v_refund.status<>'approved' THEN RAISE EXCEPTION 'Only approved refunds can be processed'; END IF;
+    SELECT coalesce(balance,0) INTO v_balance FROM public.shop_wallet_balances WHERE shop_id=v_order.shop_id;
+    v_balance := coalesce(v_balance,0);
+    IF v_balance < v_refund.amount THEN
+      RAISE EXCEPTION 'Shop wallet does not have enough available balance for this refund';
+    END IF;
+    SELECT coalesce(sum(amount),0)::bigint INTO v_refunded
+    FROM public.refunds WHERE order_id=v_order.id AND status='processed';
+    IF v_refunded + v_refund.amount > (v_order.subtotal-v_order.discount) THEN
+      RAISE EXCEPTION 'Processed refunds would exceed the order merchandise subtotal';
+    END IF;
+    INSERT INTO public.wallet_transactions(shop_id,order_id,type,amount,description,refund_id)
+    VALUES (v_order.shop_id,v_order.id,'refund',-v_refund.amount,'Buyer refund processed',v_refund.id);
+    UPDATE public.refunds
+    SET status='processed',processed_by=auth.uid(),processed_at=now(),
+        note=coalesce(nullif(btrim(p_note),''),note)
+    WHERE id=p_refund_id;
+  END IF;
+
+  SELECT to_jsonb(r) INTO v_new FROM public.refunds r WHERE id=p_refund_id;
+  PERFORM qamvio_private.write_admin_audit('refund_'||p_action,'refunds',p_refund_id,v_old,v_new);
+
+  IF p_action='process' THEN
+    SELECT coalesce(sum(amount),0)::bigint INTO v_refunded
+    FROM public.refunds WHERE order_id=v_order.id AND status='processed';
+    IF v_refunded>=(v_order.subtotal-v_order.discount) THEN
+      UPDATE public.orders SET status='refunded',payment_status='refunded' WHERE id=v_order.id;
+      UPDATE public.payments SET status='refunded',updated_at=now() WHERE order_id=v_order.id;
+      INSERT INTO public.order_status_history(order_id,status,changed_by,note)
+      VALUES (v_order.id,'refunded',auth.uid(),'Paid merchandise amount fully refunded');
+    END IF;
+  END IF;
+
+  RETURN CASE p_action WHEN 'approve' THEN 'approved' WHEN 'reject' THEN 'rejected' ELSE 'processed' END;
+END;
+$$;
 create table qamvio_private.checkout_receipts(
  buyer uuid not null references public.users on delete cascade,
  token uuid not null, request jsonb not null, receipt jsonb not null,
@@ -73,10 +198,10 @@ begin
    if target is null and qamvio_private.is_admin() then
      account_id:='00000000-0000-0000-0000-000000000000';
      select case when count(*)=count(f.rider_amount) then coalesce(sum(o.delivery_fee+o.commission_amount-o.discount-f.rider_amount),0) end into margin
-     from public.orders o left join qamvio_private.fees f on f.ticket=o.id where o.status='delivered' and o.delivered_at>=midnight;
+     from public.orders o left join qamvio_private.fees f on f.ticket=o.id where o.status in ('delivered','refunded') and o.delivered_at>=midnight;
    elsif qamvio_private.has_role('seller') and exists(select from public.shops where id=target and owner_id=uid) and target<>'00000000-0000-0000-0000-000000000000' then
      account_id:=target;
-     select coalesce(sum(subtotal-commission_amount),0) into margin from public.orders where shop_id=target and status='delivered' and delivered_at>=midnight;
+     select coalesce(sum(amount),0) into margin from public.wallet_transactions where shop_id=target and type in ('sale','commission','refund') and created_at>=midnight;
    else raise exception 'Access denied'; end if;
    if op='costs' then
      insert into qamvio_private.daily_costs(account,business_day,amount,recorded_by)
@@ -100,7 +225,7 @@ begin
    from public.qm_place_quoted_order(target,(data->>'address')::uuid,data->'items',data->>'note') x;
    -- Platform-funded loyalty tier, never debit the merchant wallet.
    if points>=policy.minimum_points and policy.loyalty_pct>0 then
-     update public.orders set discount=floor(subtotal::numeric*policy.loyalty_pct/100),
+     update public.orders set loyalty_pct=policy.loyalty_pct,discount=floor(subtotal::numeric*policy.loyalty_pct/100),
        total=total-floor(subtotal::numeric*policy.loyalty_pct/100)
        where id=(result->>'order_id')::uuid and buyer_id=uid and status='placed' returning discount into strict saving;
      update public.payments set amount=amount-saving where order_id=(result->>'order_id')::uuid and status='pending';
