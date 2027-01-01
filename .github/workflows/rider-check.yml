@@ -70,10 +70,19 @@ jobs:
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sudo setfacl -m "u:$(whoami):rw" /dev/kvm
           sdkmanager "emulator" "system-images;android-34;google_apis;x86_64"
-          echo no | avdmanager create avd -n qamvio -k "system-images;android-34;google_apis;x86_64"
-          emulator -avd qamvio -no-audio -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim > ../emulator.log 2>&1 &
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -f -n qamvio -p "$ANDROID_AVD_HOME/qamvio.avd" -k "system-images;android-34;google_apis;x86_64"
+          if [ ! -f "$ANDROID_AVD_HOME/qamvio.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/qamvio.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/qamvio.ini"
+          fi
+          test -f "$ANDROID_AVD_HOME/qamvio.avd/config.ini"
+          emulator -list-avds
+          emulator -avd qamvio -no-audio -no-window -no-snapshot -gpu swiftshader -no-boot-anim > ../emulator.log 2>&1 &
           trap 'adb emu kill || true; tail -20 ../emulator.log' EXIT
-          timeout 240 adb wait-for-device
+          sleep 8
+          tail -10 ../emulator.log
+          timeout 100 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
           adb shell input keyevent 82
           adb install ../rider-normal.apk
