@@ -20,8 +20,8 @@ BEGIN
   INSERT INTO auth.users(id) VALUES (buyer),(rider),(admin_user),(seller);
   INSERT INTO public.user_roles(user_id,role)
     VALUES (rider,'rider'),(admin_user,'admin'),(seller,'seller');
-  INSERT INTO public.delivery_zones(id,name,province,district)
-    VALUES (zone,'Test','CI',zone::text);
+  INSERT INTO public.delivery_zones(id,name,province,district,base_fee)
+    VALUES (zone,'Test','CI',zone::text,20);
   INSERT INTO public.riders(user_id,zone_id,is_available,last_seen_at) VALUES (rider,zone,true,now());
   INSERT INTO public.shops(id,owner_id,name,district,status,approved_by,approved_at)
     VALUES (shop,seller,'Test shop',zone::text,'approved',admin_user,now());
@@ -69,8 +69,23 @@ BEGIN
     and o.total=p.amount and o.total=d.cod_to_collect and o.total=o.subtotal+o.delivery_fee-5 and f.rider_amount=round(o.delivery_fee*0.7))
   then raise exception 'Inconsistent fee, COD or loyalty discount'; end if;
 
-  update public.orders set status='delivered',payment_status='paid',delivered_at=now() where id=(receipt->>'order_id')::uuid;
+  ord:=(receipt->>'order_id')::uuid;
   set local role authenticated;
+  perform set_config('request.jwt.claim.sub',seller::text,true);
+  perform public.qm_seller_update_order_status(ord,'accepted');
+  perform public.qm_seller_update_order_status(ord,'preparing');
+  perform public.qm_seller_update_order_status(ord,'ready');
+  perform set_config('request.jwt.claim.sub',rider::text,true);
+  delivery:=public.qm_rider_claim_job(ord);
+  perform public.qm_rider_update_delivery(delivery,'picked_up');
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
+  select otp into strict code from public.qm_buyer_get_delivery_otp(delivery);
+  perform set_config('request.jwt.claim.sub',rider::text,true);
+  if public.qm_rider_complete_delivery(delivery,code,115) is distinct from 'delivered'
+    then raise exception 'Discounted delivery failed'; end if;
+  if (public.qm_market_ops('rider')->>'نن د ډرېور عاید (AFN)')::int is distinct from 14
+    or (public.qm_market_ops('rider')->>'د تصفیې لپاره (AFN)')::int is distinct from 115
+    then raise exception 'Rider totals incorrect'; end if;
   perform set_config('request.jwt.claim.sub',buyer::text,true);
   begin
     perform public.qm_buyer_request_refund((receipt->>'order_id')::uuid,96,'Above paid merchandise value');
