@@ -33,7 +33,17 @@ BEGIN
   SET LOCAL ROLE authenticated;
   perform set_config('request.jwt.claim.sub',buyer::text,true);
   payload:=jsonb_build_object('token',gen_random_uuid(),'address',addr,'items',jsonb_build_array(jsonb_build_object('product_id',prod,'qty',1,'expected_price',100)));
-  receipt:=public.qm_market_ops('checkout',shop,payload);
+  payload:=payload||'{"phone":"+93700000000","recipient":"Test Buyer","total":120}'::jsonb;
+  begin
+    perform public.qm_purchase('checkout',shop,payload||'{"total":119}'::jsonb);
+    raise exception 'Quote mismatch accepted';
+  exception when raise_exception then if sqlerrm<>'Quote changed' then raise; end if; end;
+  receipt:=public.qm_purchase('checkout',shop,payload);
+  if receipt is distinct from public.qm_purchase('checkout',shop,payload) then raise exception 'Retry failed'; end if;
+  begin
+    perform public.qm_purchase('contact',(receipt->>'order_id')::uuid,'{}');
+    raise exception 'Forbidden contact';
+  exception when raise_exception then if sqlerrm<>'Access denied' then raise; end if; end;
   if receipt is distinct from public.qm_market_ops('checkout',shop,payload) or (select count(*) from public.orders where shop_id=shop)<>1 then raise exception 'Duplicate'; end if;
   perform public.qm_market_ops('nearby',null,'{"lat":34,"lng":69}');
   perform public.qm_market_ops('report',(receipt->>'order_id')::uuid,'{"reason":"Missing item"}');
@@ -42,6 +52,7 @@ BEGIN
    raise exception 'Unauthorized access';
   exception when raise_exception then if sqlerrm<>'Operation not available' then raise; end if; end;
   perform set_config('request.jwt.claim.sub',seller::text,true);
+  if public.qm_purchase('contact',(receipt->>'order_id')::uuid,'{}')->>'phone' is distinct from '+93700000000' then raise exception 'Seller contact'; end if;
   perform public.qm_market_ops('summary',shop);
   perform public.qm_market_ops('costs',shop,'{"amount":50}');
   perform public.qm_market_ops('hours',shop,'{"opens":"08:00","closes":"18:00","prep":20}');

@@ -16,10 +16,11 @@ class _ShopPanelState extends State<ShopPanel> {
     final shop = await db.from('shops').select('name,district,description,logo_url')
         .eq('id', widget.shopId).eq('status','approved').single();
     try {
+      final timing=await db.rpc('qm_purchase',params:{'op':'timing','target':widget.shopId,'data':{}});
       final comments = await db.from('reviews').select('rating,comment,created_at')
           .eq('shop_id', widget.shopId).eq('is_visible', true)
           .order('created_at', ascending: false).limit(50);
-      return {...shop, 'reviews': comments};
+      return {...shop, 'reviews': comments,'prep':timing['prep']};
     } catch (_) {
       return shop;
     }
@@ -44,7 +45,7 @@ class _ShopPanelState extends State<ShopPanel> {
             errorBuilder: (_, __, ___) => const Icon(Icons.storefront))
             : const Icon(Icons.storefront))),
         title: Text(data['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text("${data['district']}  ·  تایید شوی دوکان\n$rating"),
+        subtitle: Text("${data['district']}  ·  تایید شوی دوکان\n$rating\n${data['prep']==null?'د رسولو وخت له دوکان سره تایید کړه':'د چمتو کولو وخت ${data['prep']} دقیقې، د لارې وخت جلا دی'}"),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

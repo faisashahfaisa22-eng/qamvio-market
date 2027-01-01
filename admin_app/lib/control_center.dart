@@ -66,6 +66,7 @@ class _HomeState extends State<ControlHome> {
       IconButton(onPressed:widget.logout,icon:const Icon(Icons.logout)),
     ]),
     body:ListView(padding:const EdgeInsets.all(14),children:[
+      const PhonePolicy(),
       const OperationsCard('profit','د شرکت نننۍ ګټه'),
       const OperationsCard('admin','د پاملرنې وړ فرمایشونه او حسابونه'),
       ExpansionTile(title:const Text('د شکایتونو اداره'),children:const [OperationsCard('issues','تر ټولو زاړه ۱۰۰ شکایتونه')]),
@@ -683,4 +684,27 @@ class _FleetState extends State<FleetMap> with WidgetsBindingObserver {
           for(final r in ordered)riderCard(r,r==all.first && km(pickup,point(r)).isFinite),
         ])));
   }
+}
+
+class PhonePolicy extends StatefulWidget{
+ const PhonePolicy({super.key});
+ @override State<PhonePolicy> createState()=>_PhonePolicyState();
+}
+class _PhonePolicyState extends State<PhonePolicy>{
+ bool? enabled;
+ bool busy=false;
+ @override void initState(){super.initState();sync();}
+ Future<void> sync([bool? change])async{
+   setState(()=>busy=true);
+   try{
+    final r=await _db.rpc('qm_purchase',params:{'op':change==null?'policy':'configure','target':null,'data':{'otp':change}});
+    if(mounted)setState(()=>enabled=r['otp'] as bool);
+   }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تنظیم ترلاسه یا ثبت نه شو')));}
+   finally{if(mounted)setState(()=>busy=false);}
+ }
+ @override Widget build(BuildContext context)=>enabled==null?(busy?const LinearProgressIndicator():TextButton(onPressed:()=>sync(),child:const Text('د شمېرې تنظیم بیا ولوله'))):
+ SwitchListTile(title:const Text('د فرمایش لپاره د شمېرې تصدیق'),subtitle:const Text('یوازې د SMS خدمت تر ازموینې وروسته یې فعال کړه. زاړه اپونه هم اغېزمنېږي.'),value:enabled!,onChanged:busy?null:(v)async{
+ if(v && await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('د SMS خدمت دې ازمویلی؟'),content:const Text('بې تصدیقه پېرودونکي به فرمایش نه شي ثبتولای.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('لغوه')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('هو، فعال یې کړه'))]))!=true)return;
+ if(mounted)await sync(v);
+ });
 }

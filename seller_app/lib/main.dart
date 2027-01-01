@@ -1038,7 +1038,7 @@ class _SellerShellState extends State<SellerShell> {
     ];
     return Scaffold(
       body: IndexedStack(index: index, children: pages),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: NavigationBar(labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         selectedIndex: index,
         onDestinationSelected: (value) => setState(() => index = value),
         destinations: const [
@@ -1164,9 +1164,9 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
             const Card(
               child: ListTile(
                 leading: Icon(Icons.info_outline, color: brandGreen),
-                title: Text('د فرمایش Status یوازې په ټاکلي ترتیب بدل کړه.'),
+                title: Text('د فرمایش حالت یوازې په ټاکلي ترتیب بدل کړه.'),
                 subtitle: Text(
-                    'Placed → Accepted → Preparing → Ready. وروسته Delivery د Rider له خوا کېږي.'),
+                    'نوی ← منل شوی ← د چمتو کېدو په حال کې ← چمتو. بیا یې رایډر رسوي.'),
               ),
             ),
           ],
@@ -1419,13 +1419,25 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
                   child: ExpansionTile(
-                    title: Text('Order ${order['order_no']}',
+                    title: Text("${order['buyer_name'] ?? 'پېرودونکی'} · ${order['order_no'].toString().split('').take(9).join()}", 
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
                         '${statusText(status)} • ${order['total']} AFN'),
                     childrenPadding:
                         const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     children: [
+                      SelectableText(order['order_no'].toString(),textDirection:TextDirection.ltr),
+                      if (['placed','accepted','preparing','ready','out_for_delivery'].contains(status))
+                        TextButton.icon(icon:const Icon(Icons.phone_outlined),label:const Text('د سپارلو لپاره اړیکه'),onPressed:() async {
+                          try{
+                            final info=await supabase.rpc('qm_purchase',params:{'op':'contact','target':order['id'],'data':{}});
+                            if(!context.mounted)return;
+                            await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+                              title:Text(info['recipient']??'شمېره نه ده ثبت شوې'),
+                              content:SelectableText(info['phone']??'—',textDirection:TextDirection.ltr),
+                              actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('بندول'))]));
+                          }catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('اړیکه ترلاسه نه شوه')));}
+                        }),
                       ...items.map((item) => ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
@@ -1757,7 +1769,7 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                     title: Text(product['name'].toString()),
                     isThreeLine:true,
                     subtitle: Text(
-                        '${product['price']} AFN • ${(product['stock_qty'] as num)<=5?'⚠ لږه موجودي':'موجودي'} ${product['stock_qty']} • ${product['unit']} • ${listed ? 'په بازار کې' : 'پټ شوی'}'),
+                        '${product['price']} AFN • ${(product['stock_qty'] as num)<=5?'⚠ لږه موجودي':'موجودي'} ${product['stock_qty'].toString().replaceFirst(RegExp(r'\.0+$'),'')} • ${product['unit']=='piece'?'دانه':product['unit']} • ${listed ? 'په بازار کې' : 'پټ شوی'}'),
                     trailing: PopupMenuButton<String>(
                       onSelected: (action) {
                         if (action == 'edit') editProduct(product);
@@ -1844,7 +1856,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
   }
 
   Future<void> chooseAdditionalImages() async {
-    final remaining = 6 - existingImages.length - additionalImages.length;
+    final remaining = 5 - existingImages.length - additionalImages.length;
     if (remaining <= 0) return;
     final picked = await ImagePicker().pickMultiImage(
       imageQuality: 80,
@@ -1976,7 +1988,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   controller: description,
                   minLines: 2,
                   maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'تشریح'),
+                  decoration: const InputDecoration(labelText:'پښتو تفصیل',hintText:'اندازه، مواد، رنګ او د کوم ماډل لپاره دی؟',helperText:'۳ تر ۵ روښانه انځورونه ورزیات کړه. اصلي برانډ یوازې په ثبوت ولیکه.',helperMaxLines:3),
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
@@ -1997,7 +2009,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   value: unit,
                   decoration: const InputDecoration(labelText: 'واحد'),
                   items: const [
-                    DropdownMenuItem(value: 'piece', child: Text('Piece')),
+                    DropdownMenuItem(value: 'piece', child: Text('دانه')),
                     DropdownMenuItem(value: 'carton', child: Text('Carton')),
                     DropdownMenuItem(value: 'kg', child: Text('KG')),
                   ],
@@ -2032,7 +2044,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                       : chooseAdditionalImages,
                   icon: const Icon(Icons.add_photo_alternate_outlined),
                   label: Text(
-                    'نور انځورونه اضافه کړه (${existingImages.length + additionalImages.length}/6)',
+                    'نور انځورونه اضافه کړه (${existingImages.length + additionalImages.length}/5)',
                   ),
                 ),
                 if (existingImages.isNotEmpty || additionalImages.isNotEmpty)
@@ -2160,10 +2172,10 @@ class _AddProductDialogState extends State<AddProductDialog> {
       maxWidth: 1600,
     );
     if (picked.isNotEmpty && mounted) {
-      setState(() => images = picked.take(6).toList());
-      if (picked.length > 6) {
+      setState(() => images = picked.take(5).toList());
+      if (picked.length > 5) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('یوازې ۶ انځورونه انتخابېدای شي.'),
+          content: Text('یوازې ۵ انځورونه انتخابېدای شي.'),
         ));
       }
     }
@@ -2171,10 +2183,10 @@ class _AddProductDialogState extends State<AddProductDialog> {
 
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
+    if(images.length<3 || description.text.trim().length<10){
+      setState(()=>error='پښتو تفصیل او لږ تر لږه درې انځورونه اړین دي.');return;
+    }
+    setState(() {busy=true;error=null;});
     try {
       final inserted = await supabase
           .from('products')
@@ -2187,7 +2199,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
             'price': int.parse(price.text.trim()),
             'stock_qty': 0,
             'weight_kg': double.tryParse(weight.text.trim()) ?? 0,
-            'is_listed': true,
+            'is_listed': false,
           })
           .select('id')
           .single();
@@ -2237,6 +2249,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
         } catch (_) {
           failedImageUploads++;
         }
+      }
+      if(images.length-failedImageUploads>=3){
+        await supabase.from('products').update({'is_listed':true}).eq('id',productId);
       }
       if (failedImageUploads > 0 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -2289,7 +2304,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                   minLines: 2,
                   maxLines: 3,
                   decoration:
-                      const InputDecoration(labelText: 'تشریح (اختیاري)'),
+                      const InputDecoration(labelText:'پښتو تفصیل',hintText:'اندازه، مواد، رنګ او د کوم ماډل لپاره دی؟',helperText:'۳ تر ۵ روښانه انځورونه ورزیات کړه. اصلي برانډ یوازې په ثبوت ولیکه.',helperMaxLines:3),
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
@@ -2310,7 +2325,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                   value: unit,
                   decoration: const InputDecoration(labelText: 'واحد'),
                   items: const [
-                    DropdownMenuItem(value: 'piece', child: Text('Piece')),
+                    DropdownMenuItem(value: 'piece', child: Text('دانه')),
                     DropdownMenuItem(value: 'carton', child: Text('Carton')),
                     DropdownMenuItem(value: 'kg', child: Text('KG')),
                   ],
@@ -2550,7 +2565,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Seller Wallet')),
+      appBar: AppBar(title: const Text('د پلورونکي والټ')),
       body: FutureBuilder<WalletSnapshot>(
         future: snapshot,
         builder: (context, state) {
@@ -2558,7 +2573,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
             return Center(
                 child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text('Wallet لوډ نه شو: ${state.error}'),
+              child: Text('والټ خلاص نه شو: ${state.error}'),
             ));
           }
           if (!state.hasData) {
@@ -2576,7 +2591,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('د دوکان ټول Wallet Balance',
+                      const Text('د دوکان ټوله شتمني',
                           style: TextStyle(color: Colors.white70)),
                       const SizedBox(height: 8),
                       Text('${data.balance} AFN',
@@ -2595,7 +2610,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                           ),
                           Expanded(
                             child: _WalletAmount(
-                              label: 'Reserved',
+                              label: 'د ایستلو په تمه',
                               amount: data.reserved,
                             ),
                           ),
@@ -2604,6 +2619,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                     ],
                   ),
                 ),
+                if(data.reserved>0)const Text('د ایستلو غوښتنې تر پرېکړې پورې له شته پیسو بېلې ساتل کېږي. وخت د کابل دی.'),
                 const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
@@ -2644,12 +2660,12 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                           ),
                           title: Text('${p['amount']} AFN • ${p['method']}'),
                           subtitle: Text(
-                              '${payoutStatus(p['status'].toString())} • ${p['requested_at']}${p['note'] == null ? '' : '\n${p['note']}'}'),
+                              '${payoutStatus(p['status'].toString())} • ${kabulStamp(p['requested_at'])}${p['note'] == null ? '' : '\n${p['note']}'}'),
                           isThreeLine: p['note'] != null,
                         ),
                       )),
                 const SizedBox(height: 22),
-                const Text('Wallet Transactions',
+                const Text('د والټ راکړې ورکړې',
                     style:
                         TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
@@ -2674,7 +2690,7 @@ class _SellerWalletScreenState extends State<SellerWalletScreen> {
                         ),
                         title: Text(transactionLabel(t['type'].toString())),
                         subtitle: Text(
-                            '${t['description'] ?? ''} • ${t['created_at']}'),
+                            '${t['description'] ?? ''} • ${kabulStamp(t['created_at'])}'),
                         trailing: Text(
                           '${positive ? '+' : ''}${amount} AFN',
                           style: TextStyle(
@@ -2970,7 +2986,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
                               read ? FontWeight.normal : FontWeight.bold),
                     ),
                     subtitle: Text(
-                        '${item['body']}\n${item['created_at']}'),
+                        '${item['body']}\n${kabulStamp(item['created_at'])}'),
                     isThreeLine: true,
                     trailing: read
                         ? null
@@ -3047,7 +3063,7 @@ class SellerProfileScreen extends StatelessWidget {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.email_outlined),
-                    title: Text('Email'),
+                    title: Text('برېښنالیک'),
                     subtitle: SelectableText('faisalsafi273@gmail.com'),
                   ),
                 ],
@@ -3172,4 +3188,9 @@ class _OfferDialogState extends State<OfferDialog> {
       ],
     );
   }
+}
+
+String kabulStamp(Object? raw){
+ final dt=DateTime.tryParse(raw.toString())?.toUtc().add(const Duration(hours:4,minutes:30));
+ return dt==null?'—':'\u2066${dt.toIso8601String().substring(0,16).replaceFirst("T"," ")}\u2069';
 }

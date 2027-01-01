@@ -1,3 +1,4 @@
+import 'core/purchase.dart';
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -724,7 +725,7 @@ class _MarketShellState extends State<MarketShell> {
     ];
     return Scaffold(
       body: IndexedStack(index: index, children: pages),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: NavigationBar(labelBehavior:NavigationDestinationLabelBehavior.alwaysShow,
         selectedIndex: index,
         onDestinationSelected: (v) {
           FocusScope.of(context).unfocus();
@@ -1002,7 +1003,6 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }),
       const ChatInboxButton(),
-      const AppearanceButton(),
       IconButton(tooltip: 'خبرتیاوې', onPressed: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const BuyerNotificationsScreen())),
         icon: const Icon(Icons.notifications_none)),
@@ -1077,7 +1077,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 FilterChip(avatar: const Icon(Icons.check_circle_outline,size:18),label: const Text('یوازې موجود'), selected: available,
                   onSelected: (v) { available = v; reload(); }),
-                FilterChip(avatar: const Icon(Icons.favorite_outline, size: 18),
+                if(saved.isNotEmpty || onlySaved) FilterChip(avatar: const Icon(Icons.favorite_outline, size: 18),
                   label: Text('زما خوښې (${saved.length})'), selected: onlySaved,
                   onSelected: !savedReady ? null : (v) {
                     if (v) { search.clear(); category = null; available = deals = false; }
@@ -1170,9 +1170,6 @@ void addWithFeedback(BuildContext context, Map<String, dynamic> product) {
     ..showSnackBar(SnackBar(
       duration: const Duration(seconds: 2),
       content: Text(error ?? 'ټوکرۍ ته اضافه شو • $count'),
-      action: SnackBarAction(label: 'ټوکرۍ وګوره', onPressed: () {
-        if (context.mounted) openCart(context);
-      }),
     ));
 }
 
@@ -1223,7 +1220,7 @@ class ProductCard extends StatelessWidget {
                 color: Theme.of(context).colorScheme.primary,
                 borderRadius: BorderRadius.circular(12),
                 child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Text('${(product['regular_price'] as num) - (product['price'] as num)} AFN تخفیف',
+                  child: Text('${(100*(1-product['price']/product['regular_price'])).round()}٪ تخفیف',
                     style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onPrimary))))),
             if (stock <= 0)
               PositionedDirectional(bottom: 6, start: 6, child: Material(
@@ -1520,6 +1517,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               ),
             ),
           ),
+          const ListTile(leading:Icon(Icons.assignment_return_outlined),title:Text('د توکي بېرته سپارل'),subtitle:Text('له سپارلو او تادیې وروسته په فرمایشونو کې د توکي د بیې بېرته غوښتنه ثبتولی شې. غوښتنه د اډمین تر ارزونې وروسته منل یا رد کېږي. د رسولو فیس پکې نشته.')),
           FutureBuilder<List<Product>>(future: related, builder: (context, snap) {
             final items = snap.data;
             if (items == null || items.isEmpty) return const SizedBox.shrink();
@@ -1540,11 +1538,17 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(
+          child: Wrap(alignment:WrapAlignment.spaceEvenly,spacing:6,children:[
+          FilledButton.icon(
             onPressed: stock > 0 ? addToCart : null,
             icon: const Icon(Icons.add_shopping_cart_outlined),
             label: Text(stock > 0 ? 'ټوکرۍ ته اضافه کړه' : 'محصول خلاص شوی'),
           ),
+          if(stock>0)OutlinedButton(onPressed:(){
+            final error=context.read<CartStore>().tryAdd(product);
+            if(error==null){openCart(context);}else{ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error)));}
+          },child:const Text('همدا اوس یې وپېره')),
+          ]),
         ),
       ),
     );
@@ -1576,6 +1580,69 @@ class CategoriesScreen extends StatelessWidget {
   );
 }
 
+  int estimatedDeliveryFee(Map<String, dynamic> zone, CartStore cart) {
+    final weight = cart.items.fold<double>(
+      0,
+      (sum, item) =>
+          sum + ((item['weight_kg'] as num?)?.toDouble() ?? 0) *
+              ((item['qty'] as num?)?.toDouble() ?? 0),
+    );
+    return DeliveryPricing.estimate(
+      subtotal: cart.total,
+      totalWeightKg: weight,
+      baseFee: (zone['base_fee'] as num?)?.toInt() ?? 0,
+      perKgFee: (zone['per_kg_fee'] as num?)?.toInt() ?? 0,
+      freeAbove: (zone['free_above'] as num?)?.toInt(),
+    );
+  }
+
+
+Future<Map<String,dynamic>> quoteInfo() async {
+ final points=await marketOps('points');
+ final policy=await supabase.rpc('qm_purchase',params:{'op':'policy','target':null,'data':{}});
+ return {'pct':points['اوسنی تخفیف ٪'] as int,'otp':policy['otp'] as bool};
+}
+Widget bill(CartStore cart,int fee,int pct,{bool detail=false}){
+ Widget line(String name,int amount,{bool bold=false})=>Padding(
+  padding:const EdgeInsets.symmetric(vertical:4),child:Row(children:[
+  Expanded(child:Text(name)),Text('$amount AFN',textDirection:TextDirection.ltr,style:TextStyle(fontWeight:bold?FontWeight.bold:FontWeight.normal))]));
+ return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ const Text('د فرمایش لنډیز',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
+ if(detail)for(final item in cart.items)line("${item['name']} × ${item['qty']}",(item['price'] as num).toInt()*(item['qty'] as int)),
+ line('د توکو بیه',cart.total),line('د رسولو فیس',fee),line('د وفادارۍ تخفیف',-(cart.total*pct~/100)),
+ const Divider(),line('ټولې پیسې',payable(cart.total,fee,pct),bold:true)
+ ])));
+}
+class CartQuote extends StatefulWidget{
+ const CartQuote({super.key});
+ @override State<CartQuote> createState()=>_CartQuoteState();
+}
+class _CartQuoteState extends State<CartQuote>{
+ Future<List<dynamic>> load()async=>Future.wait<dynamic>([loadZones(),quoteInfo()]);
+ late Future<List<dynamic>> data=load();
+ String? zoneId;
+ @override Widget build(BuildContext context){
+ final cart=context.watch<CartStore>();
+ return FutureBuilder<List<dynamic>>(future:data,builder:(context,snap){
+ if(snap.hasError)return TextButton(onPressed:()=>setState(()=>data=load()),child:const Text('د رسولو فیس بیا راواخله'));
+ if(!snap.hasData)return const LinearProgressIndicator();
+ final zones=snap.data![0] as List<Map<String,dynamic>>;
+ if(zones.isEmpty)return const Text('اوس د رسولو سیمه نشته');
+ final id=zoneId??(zones.length==1?zones.first['id']:null);
+ final zone=id==null?null:zones.firstWhere((z)=>z['id']==id,orElse:()=>{});
+ return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ DropdownButtonFormField<String>(isExpanded:true,value:zone==null||zone.isEmpty?null:id,hint:const Text('ولایت او ولسوالي غوره کړه'),
+ items:[for(final z in zones)DropdownMenuItem<String>(value:z['id'],child:Text("${z['province']} — ${z['district']}"))],
+ onChanged:(v)=>setState(()=>zoneId=v)),
+ if(zone!=null&&zone.isNotEmpty)...[
+ bill(cart,estimatedDeliveryFee(zone,cart),snap.data![1]['pct']),
+ if(cart.total<(zone['min_order']??0))Text("لږ تر لږه فرمایش ${zone['min_order']} AFN دی."),
+ FilledButton(onPressed:cart.total<(zone['min_order']??0)?null:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>CheckoutScreen(zoneId:id))),child:const Text('د رسولو پته او تادیه'))
+ ]else const Text('د وروستۍ بیې لپاره د رسولو سیمه غوره کړه.')
+ ]);
+ });
+ }
+}
 class CartScreen extends StatelessWidget {
   const CartScreen({super.key,this.onBrowse});
   final VoidCallback? onBrowse;
@@ -1590,7 +1657,7 @@ class CartScreen extends StatelessWidget {
         FilledButton.icon(onPressed:onBrowse ?? () => Navigator.of(context).maybePop(),icon:const Icon(Icons.storefront_outlined),label:const Text('بازار ته لاړ شه')),
       ])));
       return Column(children: [
-        Expanded(child: ListView(padding: const EdgeInsets.all(12), children: cart.items.map((p) {
+        Expanded(child: ListView(padding: const EdgeInsets.all(12), children: [...cart.items.map((p) {
           final id = p['id'].toString();
           final qty = p['qty'] as int;
           final limit = (p['stock_qty'] as num?)?.floor();
@@ -1615,31 +1682,17 @@ class CartScreen extends StatelessWidget {
                   Text("${(p['price'] as num) * qty} AFN", textDirection: TextDirection.ltr,
                     style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)),
                 ]),
-              if (limit != null) Text(full ? 'ټول $limit توکي په ټوکرۍ کې دي' : 'نور ${limit - qty} زیاتولی شې',
+              if (limit != null) Text(full ? 'ټول $limit توکي په ټوکرۍ کې دي' : 'په ګودام کې $limit دانې شته، $qty په ټوکرۍ کې دي',
                 style: Theme.of(context).textTheme.bodySmall),
             ])));
-        }).toList())),
-        SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-          Text('د توکو بیه: ${cart.total} AFN', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const CheckoutScreen()),
-              ),
-              icon: const Icon(Icons.lock_outline),
-              label: const Text('د رسولو پته او تادیه'),
-            ),
-          ),
-        ]))),
+        }), const CartQuote(),TextButton(onPressed:onBrowse??()=>Navigator.maybePop(context),child:const Text('بېرته پېرود ته لاړ شه'))])),
       ]);
     }),
   );
 }
 
 class CheckoutScreen extends StatefulWidget {
-  const CheckoutScreen({super.key});
+  const CheckoutScreen({super.key,this.zoneId}); final String? zoneId;
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -1654,16 +1707,46 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool locating = false;
   String? gpsIssue;
 
+  final phone=TextEditingController();
+  final recipient=TextEditingController();
+  final code=TextEditingController();
+  bool sending=false,otp=false,consent=false;
+  String sent='',confirmed='';
+  int pct=0;
+  Future<List<Map<String,dynamic>>> loadCheckout()async{
+    final info=await quoteInfo();
+    pct=info['pct'];otp=info['otp'];
+    final u=supabase.auth.currentUser;
+    if(u?.phoneConfirmedAt!=null)confirmed=afghanPhone(u?.phone??'');
+    if(phone.text.isEmpty)phone.text=confirmed;
+    return loadZones();
+  }
+  Future<void> verifyNumber()async{
+    final n=afghanPhone(phone.text);
+    if(n.isEmpty||sending)return;
+    setState((){sending=true;error=null;});
+    try{
+      if(sent!=n){
+        await supabase.auth.updateUser(UserAttributes(phone:n));
+        sent=n;
+      }else{
+        await supabase.auth.verifyOTP(type:OtpType.phoneChange,phone:n,token:code.text.trim());
+        final u=(await supabase.auth.getUser()).user;
+        if(u?.phoneConfirmedAt!=null && afghanPhone(u?.phone??'')==n)confirmed=n;
+      }
+    }catch(_){error='شمېره تایید نه شوه. کوډ او د پیغام خدمت وګوره.';}
+    finally{if(mounted)setState(()=>sending=false);}
+  }
   Future<bool> checkVpn() async {
     if (!await CheckoutGps.vpn()) return mounted;
     if (!mounted) return false;
     final useGps = await showDialog<bool>(
       context: context, builder: (ctx) => AlertDialog(
         title: const Text('VPN فعال دی'),
-        content: const Text('د سپارلو ځای د موبایل له GPS څخه اخیستل کېږي. که VPN بندول غواړئ، تنظیمات خلاص کړئ او بیا فرمایش تایید کړئ.'),
+        content: const Text('د سپارلو ځای د موبایل له موقعیت څخه اخیستل کېږي. که VPN بندول غواړئ، تنظیمات خلاص کړئ او بیا فرمایش تایید کړئ.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('د VPN تنظیمات')),
-          FilledButton(onPressed: () => Navigator.pop(ctx,true), child: const Text('په GPS دوام ورکړئ')),
+          FilledButton(onPressed: () => Navigator.pop(ctx,true), child: const Text('په اوسني موقعیت دوام ورکړئ')),
         ],
       ));
     if (useGps == false && mounted) await CheckoutGps.settings('vpn');
@@ -1676,7 +1759,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
-    zonesFuture = loadZones();
+    selectedZoneId=widget.zoneId;
+    zonesFuture=loadCheckout();
   }
 
   Map<String, dynamic>? findZone(List<Map<String, dynamic>> zones) {
@@ -1684,22 +1768,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (zone['id'].toString() == selectedZoneId) return zone;
     }
     return null;
-  }
-
-  int estimatedDeliveryFee(Map<String, dynamic> zone, CartStore cart) {
-    final weight = cart.items.fold<double>(
-      0,
-      (sum, item) =>
-          sum + ((item['weight_kg'] as num?)?.toDouble() ?? 0) *
-              ((item['qty'] as num?)?.toDouble() ?? 0),
-    );
-    return DeliveryPricing.estimate(
-      subtotal: cart.total,
-      totalWeightKg: weight,
-      baseFee: (zone['base_fee'] as num?)?.toInt() ?? 0,
-      perKgFee: (zone['per_kg_fee'] as num?)?.toInt() ?? 0,
-      freeAbove: (zone['free_above'] as num?)?.toInt(),
-    );
   }
 
   Future<void> placeOrder(List<Map<String, dynamic>> zones) async {
@@ -1751,7 +1819,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }).toList()..sort((a,b)=>a['product_id'].toString().compareTo(b['product_id'].toString()));
       final shop=cart.items.first['shop_id'].toString();
       final streetText=street.text.trim(), labelText=label.text.trim(), message=note.text.trim();
-      final intent=jsonEncode([shop,items,zone['id'],streetText,labelText,message]);
+      final total=payable(cart.total,estimatedDeliveryFee(zone,cart),pct);
+      final number=afghanPhone(phone.text);
+      final intent=jsonEncode([shop,items,zone['id'],streetText,labelText,message,number,recipient.text.trim(),total]);
       final raw=await storage.read(key:key);
       final pending=raw==null?null:jsonDecode(raw) as Map<String,dynamic>;
       if(pending!=null && pending['intent']!=intent){
@@ -1772,11 +1842,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         }).select('id').single();
         final random=Random.secure();
         final token=List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
-        request={'token':token,'items':items,'address':address['id'],'note':message.isEmpty?null:message};
+        request={'token':token,'phone':number,'recipient':recipient.text.trim(),'total':total,'items':items,'address':address['id'],'note':message.isEmpty?null:message};
         await storage.write(key:key,value:jsonEncode({'intent':intent,'token':token,'request':request}));
       }
       if(!mounted || supabase.auth.currentUser?.id!=user.id)return;
-      final order=await marketOps('checkout',shop,request);
+      final order=await supabase.rpc('qm_purchase',params:{'op':'checkout','target':shop,'data':request}).timeout(const Duration(seconds:25));
       if(supabase.auth.currentUser?.id!=user.id)return;
       await storage.delete(key:key);
       if(supabase.auth.currentUser?.id!=user.id)return;
@@ -1791,7 +1861,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               color: Color(0xFF176B52), size: 52),
           title: const Text('فرمایش ثبت شو!'),
           content: Text(
-            'د فرمایش شمېره: ${order['order_no']}\nتخفیف: ${order['discount']??0} AFN\nټولټال: ${order['total']} AFN\nPayment: Cash on Delivery',
+            'د فرمایش شمېره: ${order['order_no']}\nتخفیف: ${order['discount']??0} AFN\nټولټال: ${order['total']} AFN\nتادیه د سپارلو پر وخت',
             textAlign: TextAlign.center,
           ),
           actions: [
@@ -1804,6 +1874,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
       if (mounted) Navigator.pop(context);
     } catch (e) {
+      if(e is PostgrestException && ['Quote changed','Verify phone'].contains(e.message)){
+        if(mounted)setState((){error='بیه یا د تصدیق شرط بدل شو. معلومات بیا وګوره.';zonesFuture=loadCheckout();});
+        return;
+      }
       if (mounted) setState(() => error = e is PostgrestException && e.message == 'Price changed'
         ? 'بیه بدله شوې ده. فرمایش ثبت نه شو. لېست تازه او توکي بیا ټوکرۍ ته زیات کړه.' : e is PostgrestException && e.message=='Shop closed' ? 'دوکان اوس تړلی دی.' : 'تایید ترلاسه نه شو. خپل فرمایشونه وګوره او هماغه غوښتنه بیا وازمویه.');
     } finally {
@@ -1813,6 +1887,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   void dispose() {
+    phone.dispose();recipient.dispose();code.dispose();
     if (locating) unawaited(CheckoutGps.cancel());
     label.dispose();
     street.dispose();
@@ -1856,9 +1931,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             );
           }
           final zone = findZone(zones);
+          final number=afghanPhone(phone.text);
           final minOrder = (zone?['min_order'] as num?)?.toInt() ?? 0;
           final deliveryFee =
               zone == null ? null : estimatedDeliveryFee(zone, cart);
+          final missing=zone==null?'ولایت او ولسوالي غوره کړه':recipient.text.trim().length<2?'بشپړ نوم ولیکه':number.isEmpty?'سمه موبایل شمېره ولیکه':otp&&confirmed!=number?'شمېره تایید کړه':street.text.trim().isEmpty?'بشپړه پته ولیکه':cart.total<minOrder?'لږ تر لږه فرمایش $minOrder AFN دی':!consent?'د اړیکې اجازه تایید کړه':null;
           return Form(
             key: formKey,
             child: ListView(
@@ -1868,7 +1945,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: selectedZoneId,
+                  isExpanded:true,
+                  hint:const Text('ولایت غوره کړه'),
+                  value: zone==null?null:selectedZoneId,
                   decoration: const InputDecoration(labelText: 'ولایت / ولسوالي'),
                   items: zones.map((z) => DropdownMenuItem<String>(
                     value: z['id'].toString(),
@@ -1878,9 +1957,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     selectedZoneId = value;
                     error = null;
                   }),
-                  validator: (v) => v == null ? 'Delivery Zone انتخاب کړه.' : null,
+                  validator: (v) => v == null ? 'د رسولو سیمه غوره کړه.' : null,
                 ),
                 const SizedBox(height: 12),
+                TextFormField(
+                  controller:recipient,enabled:!busy,maxLength:80,onChanged:(_)=>setState((){}),
+                  decoration:const InputDecoration(labelText:'بشپړ نوم',counterText:'')),
+                const SizedBox(height:12),
+                TextFormField(controller:phone,enabled:!busy&&!sending,textDirection:TextDirection.ltr,keyboardType:TextInputType.phone,
+                  onChanged:(_)=>setState((){sent='';code.clear();consent=false;}),
+                  decoration:const InputDecoration(labelText:'د موبایل شمېره',hintText:'07XX XXX XXX')),
+                if(otp && (confirmed!=number || number.isEmpty))...[
+                  const Text('د کوډ په غوښتلو سره به دا شمېره د حساب د ننوتلو لپاره هم ثبت شي. یوازې خپله شمېره وکاروه.'),
+                  if(sent.isNotEmpty)TextField(controller:code,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'د پیغام کوډ')),
+                  OutlinedButton(onPressed:number.isEmpty||sending||busy?null:verifyNumber,child:Text(sent.isEmpty?'د تایید کوډ وغواړه':'کوډ تایید کړه')),
+                  if(sent.isNotEmpty)TextButton(onPressed:sending||busy?null:()=>setState((){sent='';code.clear();}),child:const Text('بیا کوډ غوښتل'))
+                ],
+                const SizedBox(height:12),
                 TextFormField(
                   controller: label,
                   enabled: !busy,
@@ -1889,11 +1982,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 const SizedBox(height: 12),
                 const Card(child: ListTile(
                   leading: Icon(Icons.gps_fixed),
-                  title: Text('د سپارلو ځای • اوسنی GPS'),
+                  title: Text('د سپارلو ځای • اوسنی موقعیت'),
                   subtitle: Text('په تایید سره به د موبایل دقیق ځای یو ځل د سپارلو لپاره ثبت شي. فرمایش د سپارلو له ځایه وکړئ.'),
                 )),
                 TextFormField(
-                  controller: street,
+                  controller: street,onChanged:(_)=>setState((){}),
                   enabled: !busy,
                   minLines: 2,
                   maxLines: 3,
@@ -1914,42 +2007,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     labelText: 'د فرمایش یادونه (اختیاري)',
                   ),
                 ),
-                if (zone != null) ...[
-                  const SizedBox(height: 16),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Delivery: ${zone['name']}',
-                              style: const TextStyle(fontWeight: FontWeight.bold)),
-                          Text('Minimum Order: $minOrder AFN'),
-                          Text('اټکلي Delivery Fee: $deliveryFee AFN'),
-                          Text(
-                              zone['free_above'] == null
-                                  ? 'لومړی کیلو: ${zone['base_fee']} AFN؛ هر اضافي پیل شوی کیلو: ${zone['per_kg_fee']} AFN.'
-                                  : 'لومړی کیلو: ${zone['base_fee']} AFN؛ هر اضافي پیل شوی کیلو: ${zone['per_kg_fee']} AFN. د ${zone['free_above']} AFN یا تر هغې د لوړو فرمایشونو لپاره Delivery وړیا ده.',
-                              style: const TextStyle(
-                                  fontSize: 11),
-                            ),
-                          Text('د توکو بیه: ${cart.total} AFN'),
-                          Text('له تخفیف مخکې: ${cart.total + (deliveryFee ?? 0)} AFN'),
-                          const OperationsCard('points','د وفادارۍ تخفیف'),
-                          const SizedBox(height: 4),
-                          const Text('وروستی فیس به Backend د فرمایش پر مهال حسابوي.',
-                              style: TextStyle(fontSize: 11)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                const ListTile(
-                  leading: Icon(Icons.payments_outlined),
-                  title: Text('Payment Method'),
-                  subtitle: Text('Cash on Delivery (COD)'),
-                ),
+                if(deliveryFee!=null)bill(cart,deliveryFee,pct,detail:true),
+                const ListTile(leading:Icon(Icons.payments_outlined),title:Text('د تادیې طریقه'),subtitle:Text('د سپارلو پر وخت نغدي تادیه (COD)')),
+                CheckboxListTile(value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v??false),
+                  title:const Text('اجازه ورکوم چې د دې فرمایش د رسولو لپاره زما نوم او شمېره له پلورونکي، ټاکل شوي رایډر او مسؤول اډمین سره شریک شي.')),
+                if(missing!=null)Text(missing,style:TextStyle(color:Theme.of(context).colorScheme.error)),
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(error!, style: const TextStyle(color: Colors.red)),
@@ -1961,12 +2023,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     icon: const Icon(Icons.settings), label: const Text('تنظیمات خلاص کړئ')),
                 if (locating) ...[
                   const LinearProgressIndicator(),
-                  TextButton(onPressed: CheckoutGps.cancel, child: const Text('د GPS لټون بند کړئ')),
+                  TextButton(onPressed: CheckoutGps.cancel, child: const Text('د موقعیت لټون بند کړئ')),
                 ],
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: busy || zone == null
+                    onPressed: busy || sending || missing!=null || cart.items.isEmpty
                         ? null
                         : () => placeOrder(zones),
                     child: Text(locating ? 'دقیق موقعیت لټول کېږي...' : busy ? 'فرمایش ثبتېږي...' : 'فرمایش تایید کړه'),
@@ -2066,7 +2128,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
     final rows = await supabase
         .from('orders')
         .select(
-          'id,order_no,status,total,subtotal,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_id,product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
+          'id,order_no,status,total,subtotal,discount,delivery_fee,placed_at,delivery_province,delivery_district,delivery_street,delivery_lat,delivery_lng,order_items(product_id,product_name,qty,unit_price,line_total),order_status_history!order_status_history_order_id_fkey(status,at),payments!payments_order_id_fkey(method,status,amount),deliveries!deliveries_order_id_fkey(id,status,picked_up_at,delivered_at)',
         )
         .eq('buyer_id', user.id)
         .order('placed_at', ascending: false)
@@ -2126,6 +2188,24 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
         onSelected: (_) => setState(() => statusFilter = value),
       ),
     );
+  }
+
+  Future<void> requestReturn(Map<String,dynamic> order)async{
+    final max=(order['subtotal'] as num).toInt()-((order['discount']??0) as num).toInt();
+    var reason='',amount='$max';
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(
+      title:const Text('د توکي او پیسو بېرته سپارل'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('د توکو تر $max AFN پورې غوښتنه د اډمین له ارزونې وروسته منل یا رد کېږي. د رسولو فیس پکې نشته.'),
+        TextFormField(initialValue:amount,keyboardType:TextInputType.number,onChanged:(v)=>refresh(()=>amount=v),decoration:const InputDecoration(labelText:'مبلغ په افغانیو')),
+        TextField(maxLength:400,onChanged:(v)=>refresh(()=>reason=v.trim()),decoration:const InputDecoration(labelText:'د توکي نوم او دلیل')),
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('لغوه')),
+      FilledButton(onPressed:reason.isEmpty||(int.tryParse(amount)??0)<=0||int.parse(amount)>max?null:()=>Navigator.pop(ctx,true),child:const Text('غوښتنه ثبت کړه'))])));
+    if(yes!=true||!mounted)return;
+    var message='غوښتنه د ارزونې لپاره ثبت شوه.';
+    try{await supabase.rpc('qm_buyer_request_refund',params:{'p_order_id':order['id'],'p_amount':int.parse(amount),'p_reason':reason});}
+    catch(_){message='غوښتنه تایید نه شوه. مبلغ او پخوانۍ غوښتنې وګوره.';}
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
   }
 
   Future<void> cancelOrder(Map<String, dynamic> order) async {
@@ -2395,6 +2475,7 @@ class _BuyerOrdersScreenState extends State<BuyerOrdersScreen> {
                           );
                         }),
                       const SizedBox(height: 8),
+                      if(status=='delivered')OutlinedButton.icon(onPressed:()=>requestReturn(order),icon:const Icon(Icons.assignment_return_outlined),label:const Text('د توکي او پیسو بېرته سپارل')),
                       if (status == 'placed' || status == 'accepted')
                         SizedBox(
                           width: double.infinity,
